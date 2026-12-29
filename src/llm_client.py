@@ -31,16 +31,35 @@ def estimate_token_count(text: str) -> int:
 
 
 def extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Parse JSON object cleanly even if wrapped in markdown fences."""
+    """Parse JSON object cleanly even if wrapped in markdown fences or returned as a bare JSON list."""
     cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start != -1 and end != -1 and end > start:
-        cleaned = cleaned[start : end + 1]
-    return json.loads(cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+        if isinstance(parsed, list):
+            return {"candidates": parsed, "verdicts": parsed, "audits": parsed}
+    except json.JSONDecodeError:
+        pass
+
+    decoder = json.JSONDecoder()
+    for opener in ("{", "["):
+        idx = cleaned.find(opener)
+        if idx != -1:
+            try:
+                parsed, _ = decoder.raw_decode(cleaned[idx:])
+                if isinstance(parsed, dict):
+                    return parsed
+                if isinstance(parsed, list):
+                    return {"candidates": parsed, "verdicts": parsed, "audits": parsed}
+            except json.JSONDecodeError:
+                continue
+
+    raise json.JSONDecodeError("Could not extract valid JSON object or array", cleaned, 0)
 
 
 class LLMClient:
@@ -144,7 +163,7 @@ class LLMClient:
                         completion_tokens=int(cached.get("completion_tokens", 0)),
                         reasoning_tokens=int(cached.get("reasoning_tokens", 0)),
                         total_tokens=int(cached.get("total_tokens", 0)),
-                        latency_ms=0.0,
+                        latency_ms=float(cached.get("latency_ms", 0.0)),
                         paid_cost_usd=compute_call_cost_usd(
                             clean_model,
                             int(cached.get("prompt_tokens", 0)),
@@ -222,8 +241,9 @@ class LLMClient:
         elif "qwen" in model:
             payload["reasoning_effort"] = "none"
 
+        effective_retries = max(self.max_retries, 8) if stage == "eval_judge" else self.max_retries
         last_err = "unknown_error"
-        for attempt in range(1, self.max_retries + 1):
+        for attempt in range(1, effective_retries + 1):
             t0 = time.perf_counter()
             try:
                 resp = self._client.post(
@@ -290,6 +310,7 @@ class LLMClient:
                     "completion_tokens": c_tok,
                     "reasoning_tokens": r_tok,
                     "total_tokens": t_tok,
+                    "latency_ms": latency_ms,
                 }
             except (json.JSONDecodeError, KeyError) as exc:
                 latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -348,11 +369,9 @@ class LLMClient:
             "responseMimeType": "application/json",
             "maxOutputTokens": max_output_tokens,
         }
-        # Keep thinking overhead controlled on Gemini 3.x models
+        # Keep thinking overhead controlled on Gemini 3.8 judge; gemini-3.5-flash-lite emits 0 thinking tokens by default
         if "gemini-3.8" in model:
             gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
-        elif "gemini-3.5-flash-lite" in model:
-            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
 
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
@@ -360,8 +379,12 @@ class LLMClient:
         }
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+        effective_retries = max(self.max_retries, 8) if stage == "eval_judge" else self.max_retries
         last_err = "unknown_error"
-        for attempt in range(1, self.max_retries + 1):
+        for attempt in range(1, effective_retries + 1):
+            if attempt == 1:
+                # Gentle free-tier RPM pacing (~15 RPM cap on Google AI Studio Free Tier), outside latency timer
+                time.sleep(3.0)
             t0 = time.perf_counter()
             try:
                 resp = self._client.post(
@@ -387,9 +410,9 @@ class LLMClient:
                         )
                     )
                     retry_after = float(resp.headers.get("retry-after") or 0.0)
-                    backoff = max(retry_after, (2 ** attempt) + random.uniform(0.5, 1.8))
-                    if attempt < self.max_retries:
-                        time.sleep(min(backoff, 35.0))
+                    backoff = max(retry_after, min(30.0, (2 ** attempt) + random.uniform(0.5, 2.0)))
+                    if attempt < effective_retries:
+                        time.sleep(backoff)
                         continue
                     resp.raise_for_status()
 
@@ -428,6 +451,7 @@ class LLMClient:
                     "completion_tokens": c_tok,
                     "reasoning_tokens": r_tok,
                     "total_tokens": t_tok,
+                    "latency_ms": latency_ms,
                 }
             except (json.JSONDecodeError, KeyError, IndexError) as exc:
                 latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -443,7 +467,7 @@ class LLMClient:
                         error_type=last_err,
                     )
                 )
-                if attempt < self.max_retries:
+                if attempt < effective_retries:
                     time.sleep(1.5 * attempt)
                     continue
                 raise RuntimeError(f"Gemini JSON parse failed after {attempt} attempts.") from exc
@@ -461,8 +485,8 @@ class LLMClient:
                         error_type=last_err,
                     )
                 )
-                if attempt < self.max_retries:
-                    time.sleep((2 ** attempt) + random.uniform(0.5, 1.5))
+                if attempt < effective_retries:
+                    time.sleep(min(30.0, (2 ** attempt) + random.uniform(0.5, 1.5)))
                     continue
                 raise RuntimeError(f"Gemini request failed: {self._scrub(str(exc))}") from None
 

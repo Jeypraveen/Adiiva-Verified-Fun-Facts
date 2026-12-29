@@ -18,4 +18,8 @@ Per the assignment rules (*"AI coding assistants are fine. Tell us where you use
    - Assisted with implementing `src/db.py` (`LocalSQLiteBackend` in WAL mode + `TursoHTTPBackend` over `/v2/pipeline` with batched single-round-trip reads/writes), `src/matcher.py` (plural stemming + Wikidata synonym aliases + SymSpell delete-indexed fuzzy matching for 1-letter short-word typos guarded by a valid-word lexicon + multi-sense ambiguity resolution), `src/catalogue.py` (L1 topic/fact/reader-seen write-through cache, near-duplicate refusal on ingest, recall tombstones with recorded reasons, full audit trail), `src/api.py` (zero-LLM `/fetch` path and `X-Admin-Key` + rate-limit protection on `/generate`), and `tests/test_catalogue_and_fetch.py`.
    - Verified restart durability of `reader_seen` and `fact_recalls` against both local SQLite and live Turso Cloud SQLite (`aws-us-east-1.turso.io`).
 
-*(Updated at the completion of each subsequent phase: Phase D benchmark & evaluation, Phase E documentation, and Phase F deployment.)*
+4. **Part 3 Multi-Model Benchmark, Judge-Agreement Evaluation & Load Test (Phase D)**:
+   - Assisted with writing `scripts/run_benchmark.py` (comparing `gpt-oss-20b + gpt-oss-120b`, `gpt-oss-20b` solo, `qwen/qwen3.8-27b`, and `gemini-3.5-flash-lite`), `scripts/run_evaluation.py` (`gemini-3.8-flash` blind external judge-agreement audit across all 94 real sample candidates, stage-by-stage cost breakdown, and 3-topic live uncached rerun overlap), `scripts/locustfile.py` + `scripts/run_load_test.py` (headless Locust + 2,500-request async server-p99 measurement), and `tests/test_results_integrity.py`.
+   - Fixed bare JSON array parsing (`[...]`) for `gemini-3.5-flash-lite` responses in `src/llm_client.py` and documented Google AI Studio Free Tier daily quota (`429`) behaviour on `gemini-3.8-flash`.
+
+*(Updated at the completion of each subsequent phase: Phase E documentation and Phase F deployment.)*

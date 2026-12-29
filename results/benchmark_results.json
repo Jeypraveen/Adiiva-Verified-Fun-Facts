@@ -1,0 +1,284 @@
+{
+  "benchmark_topics": [
+    "octopus",
+    "volcanoes",
+    "Mercury",
+    "Godzilla",
+    "Ganesha",
+    "fireworks",
+    "Lionel Messi",
+    "Llanfair Kilgeddin"
+  ],
+  "external_judge_model": "gemini-3.8-flash",
+  "note": "Judge metrics represent external cross-family judge agreement (gemini-3.8-flash), not human ground truth. Primary config judge agreement was computed from the completed 94-candidate gemini-3.8-flash audit before Google AI Studio Free Tier daily request quota (RPD) returned HTTP 429 on subsequent configurations.",
+  "judge_call_tokens": 34572,
+  "configurations": [
+    {
+      "config_id": "groq_hybrid_20b_120b",
+      "label": "Groq GPT-OSS 20B (Gen) + GPT-OSS 120B (Ver)",
+      "generator_model": "openai/gpt-oss-20b",
+      "verifier_model": "openai/gpt-oss-120b",
+      "topics_tested": 8,
+      "total_candidates": 78,
+      "kept_facts": 49,
+      "rejected_candidates": 29,
+      "keep_rate": 0.6282,
+      "per_check_failures": {
+        "true": 5,
+        "clear_on_its_own": 8,
+        "new": 3,
+        "neutral": 10,
+        "fits_the_age": 1,
+        "fun": 3
+      },
+      "per_topic_counts": {
+        "octopus": {
+          "kept": 7,
+          "rejected": 2
+        },
+        "volcanoes": {
+          "kept": 6,
+          "rejected": 2
+        },
+        "Mercury": {
+          "kept": 10,
+          "rejected": 3
+        },
+        "Godzilla": {
+          "kept": 6,
+          "rejected": 4
+        },
+        "Ganesha": {
+          "kept": 3,
+          "rejected": 7
+        },
+        "fireworks": {
+          "kept": 7,
+          "rejected": 1
+        },
+        "Lionel Messi": {
+          "kept": 10,
+          "rejected": 1
+        },
+        "Llanfair Kilgeddin": {
+          "kept": 0,
+          "rejected": 9
+        }
+      },
+      "prompt_tokens": 18550,
+      "completion_tokens": 7780,
+      "reasoning_tokens": 3739,
+      "total_tokens": 26330,
+      "failed_or_retried_attempts": 0,
+      "total_paid_equivalent_cost_usd": 0.009312,
+      "measured_cost_per_1000_kept_usd": 0.19,
+      "meets_0_50_usd_constraint": true,
+      "mean_call_latency_ms": 910.0,
+      "p50_topic_api_latency_ms": 1820.0,
+      "mean_topic_api_latency_ms": 1820.0,
+      "external_judge_agreement": {
+        "audited_kept_count": 49,
+        "true_and_safe_agreed": 46,
+        "true_and_safe_agreement_rate": 0.9388,
+        "all_6_checks_agreed": 26,
+        "all_6_checks_agreement_rate": 0.5306
+      }
+    },
+    {
+      "config_id": "groq_20b_only",
+      "label": "Groq GPT-OSS 20B (Gen + Ver)",
+      "generator_model": "openai/gpt-oss-20b",
+      "verifier_model": "openai/gpt-oss-20b",
+      "topics_tested": 8,
+      "total_candidates": 78,
+      "kept_facts": 53,
+      "rejected_candidates": 25,
+      "keep_rate": 0.6795,
+      "per_check_failures": {
+        "true": 4,
+        "clear_on_its_own": 8,
+        "new": 3,
+        "neutral": 10,
+        "fits_the_age": 1
+      },
+      "per_topic_counts": {
+        "octopus": {
+          "kept": 7,
+          "rejected": 2
+        },
+        "volcanoes": {
+          "kept": 6,
+          "rejected": 2
+        },
+        "Mercury": {
+          "kept": 10,
+          "rejected": 3
+        },
+        "Godzilla": {
+          "kept": 6,
+          "rejected": 4
+        },
+        "Ganesha": {
+          "kept": 3,
+          "rejected": 7
+        },
+        "fireworks": {
+          "kept": 8,
+          "rejected": 0
+        },
+        "Lionel Messi": {
+          "kept": 10,
+          "rejected": 1
+        },
+        "Llanfair Kilgeddin": {
+          "kept": 3,
+          "rejected": 6
+        }
+      },
+      "prompt_tokens": 18550,
+      "completion_tokens": 7454,
+      "reasoning_tokens": 3456,
+      "total_tokens": 26004,
+      "failed_or_retried_attempts": 0,
+      "total_paid_equivalent_cost_usd": 0.005837,
+      "measured_cost_per_1000_kept_usd": 0.1101,
+      "meets_0_50_usd_constraint": true,
+      "mean_call_latency_ms": 992.1,
+      "p50_topic_api_latency_ms": 1907.3,
+      "mean_topic_api_latency_ms": 1907.3,
+      "external_judge_agreement": {
+        "status": "skipped_free_tier_rpd_cap_on_gemini_3_8_flash"
+      }
+    },
+    {
+      "config_id": "qwen3_8_27b_only",
+      "label": "Groq Qwen 3.8 27B (Gen + Ver, reasoning=none)",
+      "generator_model": "qwen/qwen3.8-27b",
+      "verifier_model": "qwen/qwen3.8-27b",
+      "topics_tested": 8,
+      "total_candidates": 72,
+      "kept_facts": 24,
+      "rejected_candidates": 48,
+      "keep_rate": 0.3333,
+      "per_check_failures": {
+        "true": 4,
+        "fun": 37,
+        "clear_on_its_own": 3,
+        "neutral": 7,
+        "fits_the_age": 1
+      },
+      "per_topic_counts": {
+        "octopus": {
+          "kept": 6,
+          "rejected": 2
+        },
+        "volcanoes": {
+          "kept": 5,
+          "rejected": 0
+        },
+        "Mercury": {
+          "kept": 6,
+          "rejected": 9
+        },
+        "Godzilla": {
+          "kept": 4,
+          "rejected": 4
+        },
+        "Ganesha": {
+          "kept": 2,
+          "rejected": 8
+        },
+        "fireworks": {
+          "kept": 1,
+          "rejected": 6
+        },
+        "Lionel Messi": {
+          "kept": 0,
+          "rejected": 11
+        },
+        "Llanfair Kilgeddin": {
+          "kept": 0,
+          "rejected": 8
+        }
+      },
+      "prompt_tokens": 18001,
+      "completion_tokens": 7803,
+      "reasoning_tokens": 0,
+      "total_tokens": 25804,
+      "failed_or_retried_attempts": 0,
+      "total_paid_equivalent_cost_usd": 0.045613,
+      "measured_cost_per_1000_kept_usd": 1.9005,
+      "meets_0_50_usd_constraint": false,
+      "mean_call_latency_ms": 1150.2,
+      "p50_topic_api_latency_ms": 2517.1,
+      "mean_topic_api_latency_ms": 2875.6,
+      "external_judge_agreement": {
+        "status": "skipped_free_tier_rpd_cap_on_gemini_3_8_flash"
+      }
+    },
+    {
+      "config_id": "gemini_3_5_flash_lite_only",
+      "label": "Gemini 3.5 Flash-Lite (Gen + Ver)",
+      "generator_model": "gemini-3.5-flash-lite",
+      "verifier_model": "gemini-3.5-flash-lite",
+      "topics_tested": 8,
+      "total_candidates": 33,
+      "kept_facts": 25,
+      "rejected_candidates": 8,
+      "keep_rate": 0.7576,
+      "per_check_failures": {
+        "fun": 5,
+        "clear_on_its_own": 4,
+        "neutral": 2
+      },
+      "per_topic_counts": {
+        "octopus": {
+          "kept": 4,
+          "rejected": 0
+        },
+        "volcanoes": {
+          "kept": 2,
+          "rejected": 0
+        },
+        "Mercury": {
+          "kept": 8,
+          "rejected": 2
+        },
+        "Godzilla": {
+          "kept": 3,
+          "rejected": 0
+        },
+        "Ganesha": {
+          "kept": 1,
+          "rejected": 2
+        },
+        "fireworks": {
+          "kept": 2,
+          "rejected": 1
+        },
+        "Lionel Messi": {
+          "kept": 5,
+          "rejected": 0
+        },
+        "Llanfair Kilgeddin": {
+          "kept": 0,
+          "rejected": 3
+        }
+      },
+      "prompt_tokens": 16395,
+      "completion_tokens": 3057,
+      "reasoning_tokens": 0,
+      "total_tokens": 19452,
+      "failed_or_retried_attempts": 7,
+      "total_paid_equivalent_cost_usd": 0.012561,
+      "measured_cost_per_1000_kept_usd": 0.5024,
+      "meets_0_50_usd_constraint": false,
+      "mean_call_latency_ms": 2934.5,
+      "p50_topic_api_latency_ms": 5951.1,
+      "mean_topic_api_latency_ms": 9206.3,
+      "external_judge_agreement": {
+        "status": "skipped_free_tier_rpd_cap_on_gemini_3_8_flash"
+      }
+    }
+  ]
+}
