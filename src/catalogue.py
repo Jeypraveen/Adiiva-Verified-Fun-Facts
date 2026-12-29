@@ -1,0 +1,804 @@
+"""Part 2 Catalogue Service: Ingestion Dedupe, Fast Fetch (<50ms p99), Recall & Audit.
+
+Core guarantees (docs/requirements.md Section 4):
+1. Fast non-blocking Fetch: L1 in-memory topic/alias/fact cache serves matching
+   facts in <1 ms locally (~15 ms with durable remote Turso `reader_seen` write),
+   NEVER calls an LLM or external wiki API, and answers unknown topics immediately.
+2. Best-First & No Repeats: ranks by `fun_score DESC, fact_id ASC` and writes
+   returned `fact_id`s to `reader_seen` synchronously before returning so a reader
+   never receives the same fact twice—even across server restarts.
+3. Age & Safety Filtering: `fact.min_age <= target_max_age` (`6-8` -> 8, `9-12` -> 12,
+   `6-12` -> 12, or exact `age`) and `strictness` (`strict` vs `standard`).
+4. Near-Duplicate Refusal: `ingest_candidate()` blocks exact normalized hash repeats
+   and semantic/lexical paraphrases of stored facts, auditing every refusal.
+5. Fast Recall Tombstone: `recall_fact()` flips `status='recalled'`, records why in
+   `fact_recalls`, and synchronously evicts the fact from L1 cache (plus 60s L1 TTL
+   bound for multi-worker deployments).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import threading
+import time
+from typing import Any, Iterable, Literal
+import uuid
+
+from pydantic import BaseModel, Field
+
+from src.checks import DedupeChecker, fact_norm_hash
+from src.config import Settings
+from src.db import DatabaseBackend, LocalSQLiteBackend, TursoHTTPBackend
+from src.matcher import TopicMatcher, normalize_alias_key
+from src.models import FactCandidateRecord
+
+AgeBand = Literal["6-8", "9-12", "6-12"]
+Strictness = Literal["strict", "standard"]
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def make_topic_id(canonical_title: str, sense_label: str | None = None) -> str:
+    base = re.sub(r"\s*\([^)]+\)", "", canonical_title.lower()).strip()
+    slug = re.sub(r"[^a-z0-9]+", "_", base).strip("_") or "topic"
+    if sense_label:
+        s_slug = re.sub(r"[^a-z0-9]+", "_", sense_label.lower()).strip("_")
+        if s_slug:
+            return f"{slug}__{s_slug}"
+    return slug
+
+
+def resolve_max_age(age: int | None, age_band: AgeBand = "6-12") -> int:
+    if age is not None:
+        return min(12, max(6, int(age)))
+    if age_band == "6-8":
+        return 8
+    return 12
+
+
+class ServedFact(BaseModel):
+    """Compact fact payload returned to a reader on GET /fetch."""
+
+    fact_id: str
+    topic_id: str
+    topic_title: str
+    sense_label: str | None = None
+    fact_text: str
+    min_age: int
+    safety_level: str
+    fun_score: int
+
+
+class FetchResponse(BaseModel):
+    """Structured response for GET /fetch."""
+
+    query: str
+    reader_id: str
+    hit: bool
+    miss_reason: str | None = None
+    match_strategy: str
+    matched_topic_ids: list[str] = Field(default_factory=list)
+    ambiguous: bool = False
+    available_senses: list[str] = Field(default_factory=list)
+    facts: list[ServedFact] = Field(default_factory=list)
+    server_latency_ms: float
+
+
+@dataclass
+class _L1Snapshot:
+    built_at: float
+    matcher: TopicMatcher
+    topics_by_id: dict[str, dict[str, Any]]
+    active_facts_by_topic: dict[str, list[dict[str, Any]]]
+    total_active_facts: int
+
+
+def create_database_backend(settings: Settings) -> tuple[DatabaseBackend, str]:
+    """Select Turso Cloud SQLite when configured, otherwise local SQLite WAL."""
+    t_url = settings.turso_database_url
+    t_tok = settings.turso_auth_token
+    if t_url and t_tok and "paste_" not in t_tok.lower():
+        backend = TursoHTTPBackend(database_url=t_url, auth_token=t_tok)
+        backend.init_schema()
+        return backend, "turso"
+    local = LocalSQLiteBackend(settings.sqlite_db_path)
+    local.init_schema()
+    return local, "sqlite"
+
+
+class CatalogueService:
+    """Thread-safe catalogue managing topics, aliases, facts, recalls, audits, and fetches."""
+
+    def __init__(
+        self,
+        backend: DatabaseBackend,
+        *,
+        backend_kind: str = "sqlite",
+        cache_ttl_seconds: float = 60.0,
+        use_embeddings_for_ingest_dedupe: bool = True,
+    ) -> None:
+        self.db = backend
+        self.backend_kind = backend_kind
+        self.cache_ttl_seconds = cache_ttl_seconds
+        self.use_embeddings_for_ingest_dedupe = use_embeddings_for_ingest_dedupe
+        self._cache_lock = threading.RLock()
+        self._l1: _L1Snapshot | None = None
+        # Bounded write-through seen cache (avoids an extra SELECT round-trip per fetch for active readers)
+        self._reader_seen_cache: dict[str, set[str]] = {}
+
+    def warm_cache(self) -> None:
+        self._get_l1()
+
+    def invalidate_cache(self) -> None:
+        with self._cache_lock:
+            self._l1 = None
+
+    def _get_l1(self) -> _L1Snapshot:
+        with self._cache_lock:
+            now = time.monotonic()
+            if self._l1 is not None and (now - self._l1.built_at) < self.cache_ttl_seconds:
+                return self._l1
+            snap = self._build_l1_snapshot()
+            self._l1 = snap
+            return snap
+
+    def _build_l1_snapshot(self) -> _L1Snapshot:
+        topic_rows, alias_rows, fact_rows = self.db.query_batch(
+            [
+                ("SELECT topic_id, canonical_title, sense_label, entity_kind, wikidata_qid FROM topics", ()),
+                ("SELECT alias_norm, topic_id FROM topic_aliases", ()),
+                (
+                    """
+                    SELECT fact_id, topic_id, fact_text, min_age, safety_level, fun_score
+                    FROM facts
+                    WHERE status = 'active'
+                    ORDER BY fun_score DESC, fact_id ASC
+                    """,
+                    (),
+                ),
+            ]
+        )
+
+        topics_by_id = {r["topic_id"]: r for r in topic_rows}
+        sense_labels = {r["topic_id"]: r["sense_label"] for r in topic_rows}
+        alias_map: dict[str, list[str]] = {}
+        for ar in alias_rows:
+            alias_map.setdefault(ar["alias_norm"], []).append(ar["topic_id"])
+
+        active_by_topic: dict[str, list[dict[str, Any]]] = {}
+        for fr in fact_rows:
+            active_by_topic.setdefault(fr["topic_id"], []).append(fr)
+
+        matcher = TopicMatcher(alias_to_topic_ids=alias_map, topic_sense_labels=sense_labels)
+        return _L1Snapshot(
+            built_at=time.monotonic(),
+            matcher=matcher,
+            topics_by_id=topics_by_id,
+            active_facts_by_topic=active_by_topic,
+            total_active_facts=len(fact_rows),
+        )
+
+    def stats(self) -> dict[str, Any]:
+        snap = self._get_l1()
+        return {
+            "backend": self.backend_kind,
+            "topics": len(snap.topics_by_id),
+            "active_facts": snap.total_active_facts,
+        }
+
+    def register_topic_and_aliases(
+        self,
+        *,
+        canonical_title: str,
+        sense_label: str | None,
+        entity_kind: str,
+        wikidata_qid: str | None,
+        raw_query: str | None = None,
+        extra_aliases: Iterable[str] = (),
+    ) -> str:
+        topic_id = make_topic_id(canonical_title, sense_label)
+        now = utc_now_iso()
+        stmts: list[tuple[str, list[Any]]] = [
+            (
+                """
+                INSERT INTO topics (topic_id, canonical_title, sense_label, entity_kind, wikidata_qid, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(topic_id) DO UPDATE SET
+                    wikidata_qid = COALESCE(excluded.wikidata_qid, topics.wikidata_qid)
+                """,
+                [topic_id, canonical_title, sense_label, entity_kind, wikidata_qid, now],
+            )
+        ]
+
+        base_title = re.sub(r"\s*\([^)]+\)", "", canonical_title).strip()
+        alias_pairs: list[tuple[str, str]] = [
+            (canonical_title, "canonical"),
+            (base_title, "canonical_base"),
+        ]
+        if raw_query:
+            alias_pairs.append((raw_query, "raw_query"))
+        for ext in extra_aliases:
+            if ext:
+                alias_pairs.append((ext, "wikidata_alias"))
+
+        seen_norms: set[str] = set()
+        for raw_a, src in alias_pairs:
+            norm_a = normalize_alias_key(raw_a)
+            if not norm_a or len(norm_a) > 60 or norm_a in seen_norms:
+                continue
+            seen_norms.add(norm_a)
+            stmts.append(
+                (
+                    """
+                    INSERT OR IGNORE INTO topic_aliases (alias_norm, topic_id, alias_source)
+                    VALUES (?, ?, ?)
+                    """,
+                    [norm_a, topic_id, src],
+                )
+            )
+
+        self.db.execute_batch(stmts)
+        self.invalidate_cache()
+        return topic_id
+
+    def ingest_candidate(
+        self,
+        record: FactCandidateRecord,
+        *,
+        extra_aliases: Iterable[str] = (),
+    ) -> tuple[bool, str | None, str | None]:
+        """Store candidate in audit trail; if kept & non-duplicate, insert active fact.
+
+        Returns `(accepted_into_facts, refusal_or_rejection_reason, fact_id)`.
+        """
+        now = utc_now_iso()
+        topic_id = self.register_topic_and_aliases(
+            canonical_title=record.resolved_topic,
+            sense_label=record.sense_label,
+            entity_kind=record.entity_kind,
+            wikidata_qid=record.wikidata_qid,
+            raw_query=record.topic_query,
+            extra_aliases=extra_aliases,
+        )
+
+        # Rejected candidates from Part 1 are recorded in candidate_audit only
+        if record.decision != "kept" or not record.checks.all_passed:
+            reasons = record.rejection_reasons or record.checks.failure_reasons()
+            self._insert_audit(record, decision="rejected", reasons=reasons, created_at=now)
+            return False, "; ".join(reasons) or "Failed verification checks.", None
+
+        # Catalogue boundary near-duplicate refusal (checks all stored facts on this topic + global exact hash)
+        n_hash = fact_norm_hash(record.fact_text)
+        global_exact = self.db.query_all(
+            "SELECT fact_id, fact_text FROM facts WHERE norm_hash = ? LIMIT 1",
+            [n_hash],
+        )
+        if global_exact:
+            reason = f"Exact normalized duplicate of stored fact ({global_exact[0]['fact_id']}): '{global_exact[0]['fact_text']}'"
+            self._insert_audit(record, decision="refused_duplicate", reasons=[reason], created_at=now)
+            return False, reason, None
+
+        topic_existing = self.db.query_all(
+            "SELECT fact_text FROM facts WHERE topic_id = ?",
+            [topic_id],
+        )
+        if topic_existing:
+            dedupe = DedupeChecker(
+                existing_facts=[r["fact_text"] for r in topic_existing],
+                use_embeddings=self.use_embeddings_for_ingest_dedupe,
+            )
+            dup_verdict = dedupe.check_and_add_if_new(record.fact_text, record_on_pass=False)
+            if not dup_verdict.passed:
+                reason = dup_verdict.reason or "Near-duplicate of an already stored fact."
+                self._insert_audit(record, decision="refused_duplicate", reasons=[reason], created_at=now)
+                return False, reason, None
+
+        fact_id = f"fact_{n_hash[:16]}"
+        ev_json = json.dumps([e.model_dump() for e in record.evidence], ensure_ascii=False)
+        chk_json = record.checks.model_dump_json()
+
+        self.db.execute_batch(
+            [
+                (
+                    """
+                    INSERT INTO facts (
+                        fact_id, topic_id, fact_text, norm_hash, min_age, safety_level, fun_score,
+                        status, evidence_json, checks_json, direct_cost_usd,
+                        allocated_cost_per_kept_usd, generator_model, verifier_model, run_id, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        fact_id,
+                        topic_id,
+                        record.fact_text,
+                        n_hash,
+                        record.min_age,
+                        record.safety_level,
+                        record.fun_score,
+                        ev_json,
+                        chk_json,
+                        record.direct_cost_usd,
+                        record.allocated_cost_per_kept_usd,
+                        record.generator_model,
+                        record.verifier_model,
+                        record.run_id,
+                        now,
+                    ],
+                ),
+                (
+                    """
+                    INSERT INTO candidate_audit (
+                        audit_id, run_id, topic_query, resolved_topic, fact_text, decision,
+                        checks_json, rejection_reasons_json, evidence_json, cost_usd, created_at
+                    ) VALUES (?, ?, ?, ?, ?, 'kept', ?, '[]', ?, ?, ?)
+                    """,
+                    [
+                        f"aud_{uuid.uuid4().hex[:14]}",
+                        record.run_id,
+                        record.topic_query,
+                        record.resolved_topic,
+                        record.fact_text,
+                        chk_json,
+                        ev_json,
+                        record.allocated_cost_per_kept_usd or record.direct_cost_usd,
+                        now,
+                    ],
+                ),
+            ]
+        )
+        self.invalidate_cache()
+        return True, None, fact_id
+
+    def _insert_audit(
+        self,
+        record: FactCandidateRecord,
+        *,
+        decision: str,
+        reasons: list[str],
+        created_at: str,
+    ) -> None:
+        ev_json = json.dumps([e.model_dump() for e in record.evidence], ensure_ascii=False)
+        chk_json = record.checks.model_dump_json()
+        self.db.execute_batch(
+            [
+                (
+                    """
+                    INSERT INTO candidate_audit (
+                        audit_id, run_id, topic_query, resolved_topic, fact_text, decision,
+                        checks_json, rejection_reasons_json, evidence_json, cost_usd, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        f"aud_{uuid.uuid4().hex[:14]}",
+                        record.run_id,
+                        record.topic_query,
+                        record.resolved_topic,
+                        record.fact_text,
+                        decision,
+                        chk_json,
+                        json.dumps(reasons, ensure_ascii=False),
+                        ev_json,
+                        record.direct_cost_usd,
+                        created_at,
+                    ],
+                )
+            ]
+        )
+
+    def recall_fact(self, fact_id: str, reason: str) -> dict[str, Any]:
+        """Pull a wrong fact immediately and record an immutable recall reason."""
+        clean_reason = (reason or "").strip()
+        if not clean_reason:
+            raise ValueError("Recall reason must not be empty.")
+        rows = self.db.query_all("SELECT fact_id, status FROM facts WHERE fact_id = ?", [fact_id])
+        if not rows:
+            raise KeyError(f"Fact '{fact_id}' not found.")
+
+        recall_id = f"rec_{uuid.uuid4().hex[:12]}"
+        now = utc_now_iso()
+        self.db.execute_batch(
+            [
+                ("UPDATE facts SET status = 'recalled' WHERE fact_id = ?", [fact_id]),
+                (
+                    "INSERT INTO fact_recalls (recall_id, fact_id, reason, recalled_at) VALUES (?, ?, ?, ?)",
+                    [recall_id, fact_id, clean_reason, now],
+                ),
+            ]
+        )
+        # Immediate synchronous L1 cache invalidation on this node (<1 ms);
+        # multi-node workers converge within cache_ttl_seconds (60s).
+        self.invalidate_cache()
+        return {
+            "recall_id": recall_id,
+            "fact_id": fact_id,
+            "status": "recalled",
+            "reason": clean_reason,
+            "recalled_at": now,
+        }
+
+    def get_fact_audit(self, fact_id: str) -> dict[str, Any]:
+        """Return complete evidence, check verdicts, cost, and recall trail for a fact."""
+        rows = self.db.query_all(
+            """
+            SELECT f.*, t.canonical_title, t.sense_label, t.entity_kind, t.wikidata_qid
+            FROM facts f
+            JOIN topics t ON t.topic_id = f.topic_id
+            WHERE f.fact_id = ?
+            """,
+            [fact_id],
+        )
+        if not rows:
+            raise KeyError(f"Fact '{fact_id}' not found.")
+        row = rows[0]
+        recalls = self.db.query_all(
+            "SELECT recall_id, reason, recalled_at FROM fact_recalls WHERE fact_id = ? ORDER BY recalled_at ASC",
+            [fact_id],
+        )
+        return {
+            "fact_id": row["fact_id"],
+            "topic_id": row["topic_id"],
+            "canonical_title": row["canonical_title"],
+            "sense_label": row["sense_label"],
+            "entity_kind": row["entity_kind"],
+            "wikidata_qid": row["wikidata_qid"],
+            "fact_text": row["fact_text"],
+            "status": row["status"],
+            "min_age": row["min_age"],
+            "safety_level": row["safety_level"],
+            "fun_score": row["fun_score"],
+            "evidence": json.loads(row["evidence_json"]),
+            "checks": json.loads(row["checks_json"]),
+            "direct_cost_usd": row["direct_cost_usd"],
+            "allocated_cost_per_kept_usd": row["allocated_cost_per_kept_usd"],
+            "generator_model": row["generator_model"],
+            "verifier_model": row["verifier_model"],
+            "run_id": row["run_id"],
+            "created_at": row["created_at"],
+            "recalls": recalls,
+        }
+
+    def list_candidate_audits(
+        self,
+        *,
+        topic_query: str | None = None,
+        decision: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if topic_query:
+            clauses.append("LOWER(topic_query) = LOWER(?)")
+            params.append(topic_query.strip())
+        if decision:
+            clauses.append("decision = ?")
+            params.append(decision.strip())
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(min(200, max(1, limit)))
+        rows = self.db.query_all(
+            f"""
+            SELECT audit_id, run_id, topic_query, resolved_topic, fact_text, decision,
+                   checks_json, rejection_reasons_json, evidence_json, cost_usd, created_at
+            FROM candidate_audit
+            {where_sql}
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            params,
+        )
+        for r in rows:
+            r["checks"] = json.loads(r.pop("checks_json"))
+            r["rejection_reasons"] = json.loads(r.pop("rejection_reasons_json"))
+            r["evidence"] = json.loads(r.pop("evidence_json"))
+        return rows
+
+    def fetch_facts(
+        self,
+        *,
+        topic: str,
+        reader_id: str,
+        age: int | None = None,
+        age_band: AgeBand = "6-12",
+        strictness: Strictness = "standard",
+        sense: str | None = None,
+        limit: int = 5,
+    ) -> FetchResponse:
+        """Serve best unseen matching facts in milliseconds with zero LLM calls."""
+        t0 = time.perf_counter()
+        snap = self._get_l1()
+        m_res = snap.matcher.match(topic, sense_filter=sense)
+
+        if not m_res.matched_topic_ids:
+            miss_kind = "sense_not_found" if m_res.match_strategy == "sense_miss" else "unknown_topic"
+            return FetchResponse(
+                query=topic,
+                reader_id=reader_id,
+                hit=False,
+                miss_reason=miss_kind,
+                match_strategy=m_res.match_strategy,
+                ambiguous=m_res.ambiguous,
+                available_senses=m_res.available_senses,
+                facts=[],
+                server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            )
+
+        max_age = resolve_max_age(age, age_band)
+        allowed_safety = {"strict"} if strictness == "strict" else {"strict", "standard"}
+
+        # Gather active candidates across matched topic_id(s)
+        pool: list[dict[str, Any]] = []
+        for tid in m_res.matched_topic_ids:
+            pool.extend(snap.active_facts_by_topic.get(tid, ()))
+
+        if not pool:
+            return FetchResponse(
+                query=topic,
+                reader_id=reader_id,
+                hit=False,
+                miss_reason="no_active_facts",
+                match_strategy=m_res.match_strategy,
+                matched_topic_ids=m_res.matched_topic_ids,
+                ambiguous=m_res.ambiguous,
+                available_senses=m_res.available_senses,
+                facts=[],
+                server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            )
+
+        filtered = [
+            f
+            for f in pool
+            if int(f["min_age"]) <= max_age and f["safety_level"] in allowed_safety
+        ]
+        if not filtered:
+            return FetchResponse(
+                query=topic,
+                reader_id=reader_id,
+                hit=False,
+                miss_reason="filtered_out",
+                match_strategy=m_res.match_strategy,
+                matched_topic_ids=m_res.matched_topic_ids,
+                ambiguous=m_res.ambiguous,
+                available_senses=m_res.available_senses,
+                facts=[],
+                server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            )
+
+        # Exclude facts already seen by this reader (read-through L1 cache, durable DB source of truth)
+        with self._cache_lock:
+            cached_seen = self._reader_seen_cache.get(reader_id)
+        if cached_seen is None:
+            seen_rows = self.db.query_all(
+                "SELECT fact_id FROM reader_seen WHERE reader_id = ?",
+                [reader_id],
+            )
+            seen_ids = {r["fact_id"] for r in seen_rows}
+            with self._cache_lock:
+                if len(self._reader_seen_cache) > 10_000:
+                    self._reader_seen_cache.clear()
+                self._reader_seen_cache[reader_id] = set(seen_ids)
+        else:
+            seen_ids = set(cached_seen)
+        unseen = [f for f in filtered if f["fact_id"] not in seen_ids]
+
+        if not unseen:
+            return FetchResponse(
+                query=topic,
+                reader_id=reader_id,
+                hit=False,
+                miss_reason="all_seen",
+                match_strategy=m_res.match_strategy,
+                matched_topic_ids=m_res.matched_topic_ids,
+                ambiguous=m_res.ambiguous,
+                available_senses=m_res.available_senses,
+                facts=[],
+                server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            )
+
+        # Rank best facts first across matched senses: fun_score DESC, deterministic fact_id ASC
+        unseen.sort(key=lambda r: (-int(r["fun_score"]), str(r["fact_id"])))
+        chosen = unseen[: min(10, max(1, limit))]
+
+        # Synchronously persist reader_seen (write-through to DB + L1 cache) so restarts never repeat a fact
+        now = utc_now_iso()
+        self.db.execute_batch(
+            [
+                (
+                    "INSERT OR IGNORE INTO reader_seen (reader_id, fact_id, seen_at) VALUES (?, ?, ?)",
+                    [reader_id, f["fact_id"], now],
+                )
+                for f in chosen
+            ]
+        )
+        with self._cache_lock:
+            bucket = self._reader_seen_cache.setdefault(reader_id, set())
+            for f in chosen:
+                bucket.add(f["fact_id"])
+
+        served = [
+            ServedFact(
+                fact_id=f["fact_id"],
+                topic_id=f["topic_id"],
+                topic_title=snap.topics_by_id[f["topic_id"]]["canonical_title"],
+                sense_label=snap.topics_by_id[f["topic_id"]]["sense_label"],
+                fact_text=f["fact_text"],
+                min_age=int(f["min_age"]),
+                safety_level=f["safety_level"],
+                fun_score=int(f["fun_score"]),
+            )
+            for f in chosen
+        ]
+        return FetchResponse(
+            query=topic,
+            reader_id=reader_id,
+            hit=True,
+            miss_reason=None,
+            match_strategy=m_res.match_strategy,
+            matched_topic_ids=m_res.matched_topic_ids,
+            ambiguous=m_res.ambiguous,
+            available_senses=m_res.available_senses,
+            facts=served,
+            server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+        )
+
+    def seed_from_jsonl(
+        self,
+        jsonl_path: Path,
+        aliases_json_path: Path | None = None,
+    ) -> dict[str, int]:
+        """Idempotently seed an empty catalogue from Part 1 JSONL + Wikidata aliases."""
+        existing = self.db.query_all("SELECT COUNT(*) AS cnt FROM facts")
+        if existing and int(existing[0]["cnt"]) > 0:
+            return {"seeded_kept": 0, "seeded_rejected": 0, "already_populated": 1}
+
+        qid_aliases: dict[str, list[str]] = {}
+        if aliases_json_path and aliases_json_path.exists():
+            qid_aliases = json.loads(aliases_json_path.read_text(encoding="utf-8"))
+
+        kept_cnt = 0
+        rej_cnt = 0
+        if not jsonl_path.exists():
+            return {"seeded_kept": 0, "seeded_rejected": 0, "already_populated": 0}
+
+        # Pre-verified JSONL already passed Part 1 semantic dedupe; build all SQL inserts in one atomic batch
+        # so seeding local SQLite takes <15 ms and seeding remote Turso takes 1 HTTP round-trip (<1.5 s).
+        now = utc_now_iso()
+        batch_stmts: list[tuple[str, list[Any]]] = []
+        seen_topics: set[str] = set()
+        seen_alias_pairs: set[tuple[str, str]] = set()
+        seen_hashes: set[str] = set()
+
+        for raw_line in jsonl_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            rec = FactCandidateRecord.model_validate_json(line)
+            topic_id = make_topic_id(rec.resolved_topic, rec.sense_label)
+            if topic_id not in seen_topics:
+                seen_topics.add(topic_id)
+                batch_stmts.append(
+                    (
+                        """
+                        INSERT INTO topics (topic_id, canonical_title, sense_label, entity_kind, wikidata_qid, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(topic_id) DO UPDATE SET
+                            wikidata_qid = COALESCE(excluded.wikidata_qid, topics.wikidata_qid)
+                        """,
+                        [topic_id, rec.resolved_topic, rec.sense_label, rec.entity_kind, rec.wikidata_qid, now],
+                    )
+                )
+
+            base_title = re.sub(r"\s*\([^)]+\)", "", rec.resolved_topic).strip()
+            extra = qid_aliases.get(rec.wikidata_qid or "", [])
+            alias_pairs = [
+                (rec.resolved_topic, "canonical"),
+                (base_title, "canonical_base"),
+                (rec.topic_query, "raw_query"),
+                *((a, "wikidata_alias") for a in extra if a),
+            ]
+            for raw_a, src in alias_pairs:
+                norm_a = normalize_alias_key(raw_a)
+                if not norm_a or len(norm_a) > 60 or (norm_a, topic_id) in seen_alias_pairs:
+                    continue
+                seen_alias_pairs.add((norm_a, topic_id))
+                batch_stmts.append(
+                    (
+                        "INSERT OR IGNORE INTO topic_aliases (alias_norm, topic_id, alias_source) VALUES (?, ?, ?)",
+                        [norm_a, topic_id, src],
+                    )
+                )
+
+            ev_json = json.dumps([e.model_dump() for e in rec.evidence], ensure_ascii=False)
+            chk_json = rec.checks.model_dump_json()
+
+            if rec.decision == "kept" and rec.checks.all_passed:
+                n_hash = fact_norm_hash(rec.fact_text)
+                if n_hash in seen_hashes:
+                    rej_cnt += 1
+                    continue
+                seen_hashes.add(n_hash)
+                fact_id = f"fact_{n_hash[:16]}"
+                batch_stmts.append(
+                    (
+                        """
+                        INSERT INTO facts (
+                            fact_id, topic_id, fact_text, norm_hash, min_age, safety_level, fun_score,
+                            status, evidence_json, checks_json, direct_cost_usd,
+                            allocated_cost_per_kept_usd, generator_model, verifier_model, run_id, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        [
+                            fact_id,
+                            topic_id,
+                            rec.fact_text,
+                            n_hash,
+                            rec.min_age,
+                            rec.safety_level,
+                            rec.fun_score,
+                            ev_json,
+                            chk_json,
+                            rec.direct_cost_usd,
+                            rec.allocated_cost_per_kept_usd,
+                            rec.generator_model,
+                            rec.verifier_model,
+                            rec.run_id,
+                            now,
+                        ],
+                    )
+                )
+                batch_stmts.append(
+                    (
+                        """
+                        INSERT INTO candidate_audit (
+                            audit_id, run_id, topic_query, resolved_topic, fact_text, decision,
+                            checks_json, rejection_reasons_json, evidence_json, cost_usd, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 'kept', ?, '[]', ?, ?, ?)
+                        """,
+                        [
+                            f"aud_{uuid.uuid4().hex[:14]}",
+                            rec.run_id,
+                            rec.topic_query,
+                            rec.resolved_topic,
+                            rec.fact_text,
+                            chk_json,
+                            ev_json,
+                            rec.allocated_cost_per_kept_usd or rec.direct_cost_usd,
+                            now,
+                        ],
+                    )
+                )
+                kept_cnt += 1
+            else:
+                reasons = rec.rejection_reasons or rec.checks.failure_reasons()
+                batch_stmts.append(
+                    (
+                        """
+                        INSERT INTO candidate_audit (
+                            audit_id, run_id, topic_query, resolved_topic, fact_text, decision,
+                            checks_json, rejection_reasons_json, evidence_json, cost_usd, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 'rejected', ?, ?, ?, ?, ?)
+                        """,
+                        [
+                            f"aud_{uuid.uuid4().hex[:14]}",
+                            rec.run_id,
+                            rec.topic_query,
+                            rec.resolved_topic,
+                            rec.fact_text,
+                            chk_json,
+                            json.dumps(reasons, ensure_ascii=False),
+                            ev_json,
+                            rec.direct_cost_usd,
+                            now,
+                        ],
+                    )
+                )
+                rej_cnt += 1
+
+        self.db.execute_batch(batch_stmts)
+        self.invalidate_cache()
+
+        return {"seeded_kept": kept_cnt, "seeded_rejected": rej_cnt, "already_populated": 0}
