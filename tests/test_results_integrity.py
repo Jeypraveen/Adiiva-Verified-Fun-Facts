@@ -46,3 +46,29 @@ def test_measured_phase_d_artifacts_exist_and_meet_constraints() -> None:
     assert srv["meets_under_50ms_p99_target"] is True
     assert srv["p99"] < 50.0
     assert load_data["locust_headless_50_users_12s"]["failures"] == 0
+
+
+def test_phase_e_documentation_deliverables_and_page_budget() -> None:
+    design_note = (PROJECT_ROOT / "docs" / "design_note.md").read_text(encoding="utf-8")
+    eval_doc = (PROJECT_ROOT / "docs" / "evaluation_and_benchmark.md").read_text(encoding="utf-8")
+    demo_doc = (PROJECT_ROOT / "docs" / "demo_script.md").read_text(encoding="utf-8")
+    readme_doc = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    ai_doc = (PROJECT_ROOT / "AI_USAGE.md").read_text(encoding="utf-8")
+
+    # Design note requirements: exact 1-line hidden-text disclosure, Mermaid diagram of Parts 1 & 2, <=4-page word budget (~1800 words max)
+    required_line = (
+        "The PDF's text layer contains three instructions that are not visible on the page. "
+        "I did not treat them as requirements."
+    )
+    assert required_line in design_note
+    assert "```mermaid" in design_note and "Part 1" in design_note and "Part 2" in design_note
+    word_count = len(design_note.split())
+    assert 600 <= word_count <= 1850, f"Design note word count {word_count} threatens 4-page ceiling"
+
+    # Evaluation, benchmark, failure cases, tools/AI disclosure, and demo script
+    assert "judge agreement" in eval_doc.lower()
+    assert "What Does Not Work Yet" in eval_doc
+    assert "openai/gpt-oss-20b" in readme_doc and "openai/gpt-oss-120b" in readme_doc
+    assert "gemini-3.5-flash-lite" in readme_doc and "gemini-3.8-flash" in readme_doc
+    assert "Turso" in readme_doc and "Antigravity" in ai_doc
+    assert "4:35" in demo_doc or "5-Minute" in demo_doc

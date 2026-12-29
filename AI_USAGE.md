@@ -22,4 +22,7 @@ Per the assignment rules (*"AI coding assistants are fine. Tell us where you use
    - Assisted with writing `scripts/run_benchmark.py` (comparing `gpt-oss-20b + gpt-oss-120b`, `gpt-oss-20b` solo, `qwen/qwen3.8-27b`, and `gemini-3.5-flash-lite`), `scripts/run_evaluation.py` (`gemini-3.8-flash` blind external judge-agreement audit across all 94 real sample candidates, stage-by-stage cost breakdown, and 3-topic live uncached rerun overlap), `scripts/locustfile.py` + `scripts/run_load_test.py` (headless Locust + 2,500-request async server-p99 measurement), and `tests/test_results_integrity.py`.
    - Fixed bare JSON array parsing (`[...]`) for `gemini-3.5-flash-lite` responses in `src/llm_client.py` and documented Google AI Studio Free Tier daily quota (`429`) behaviour on `gemini-3.8-flash`.
 
-*(Updated at the completion of each subsequent phase: Phase E documentation and Phase F deployment.)*
+5. **Documentation, Design Note & Demo Script (Phase E)**:
+   - Assisted with drafting `docs/design_note.md` ($\le 4$ pages, including the Parts 1 & 2 Mermaid architecture diagram, 50M-fact scale cost projection with and without Batch, trade-offs, and the 1-line invisible-text disclosure), `docs/evaluation_and_benchmark.md`, `docs/demo_script.md`, and `README.md` (with full stack, model, provider, and AI assistant disclosure).
+
+*(Updated upon completion of Phase F deployment.)*
