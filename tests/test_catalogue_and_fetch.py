@@ -347,3 +347,139 @@ def test_near_duplicate_refusal_recall_tombstone_audit_and_restart_survival(tmp_
             assert audit_doc["recalls"][0]["reason"] == "Pulled during verification drill: phrasing under review."
     finally:
         b2.close()
+
+
+def test_reviewer_key_permissions_cached_generate_rate_limits_and_llm_free_fetch(tmp_path: Path) -> None:
+    from src.models import TopicRunResult
+
+    class SpyPipeline:
+        def __init__(self) -> None:
+            self.called_topics: list[str] = []
+
+        def run_topic(self, topic_query: str, **_: object) -> TopicRunResult:
+            self.called_topics.append(topic_query)
+            cand = _make_candidate(
+                topic_query=topic_query,
+                resolved_topic=topic_query.title(),
+                fact_text=f"{topic_query.title()} facts are verified offline in this spy test.",
+                fun_score=4,
+            )
+            return TopicRunResult(
+                run_id=f"run_{len(self.called_topics)}",
+                topic_query=topic_query,
+                is_ambiguous=False,
+                resolved_senses=[topic_query.title()],
+                kept_facts=[cand],
+                rejected_candidates=[],
+                call_ledger=[],
+                total_cost_usd=0.00015,
+                cost_per_1000_kept_usd=0.15,
+            )
+
+    db_file = tmp_path / "reviewer_guard.db"
+    backend = LocalSQLiteBackend(db_file)
+    backend.init_schema()
+    spy = SpyPipeline()
+    settings = Settings(
+        admin_api_key="strong_admin_secret",
+        reviewer_api_key="separate_reviewer_secret",
+        reviewer_max_generates_per_hour=2,
+        reviewer_max_generates_per_day=5,
+        sqlite_db_path=db_file,
+    )
+    app = create_app(
+        settings=settings,
+        backend=backend,
+        pipeline=spy,  # type: ignore[arg-type]
+        auto_seed=True,
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    rev_headers = {"X-Reviewer-Key": "separate_reviewer_secret"}
+    admin_headers = {"X-Admin-Key": "strong_admin_secret"}
+
+    try:
+        with TestClient(app) as client:
+            # 1. GET /fetch stays completely unauthenticated and NEVER calls the pipeline
+            r_fetch = client.get("/fetch", params={"topic": "octopus", "reader_id": "pub_reader", "limit": 2})
+            assert r_fetch.status_code == 200 and r_fetch.json()["hit"] is True
+            assert spy.called_topics == []
+
+            sample_fact_id = r_fetch.json()["facts"][0]["fact_id"]
+
+            # 2. Missing or wrong key on POST /generate returns 401
+            assert client.post("/generate", json={"topic": "honeybee"}).status_code == 401
+            assert (
+                client.post(
+                    "/generate",
+                    json={"topic": "honeybee"},
+                    headers={"X-Reviewer-Key": "wrong_key"},
+                ).status_code
+                == 401
+            )
+
+            # 3. Reviewer key is strictly FORBIDDEN on recall and ingest (admin-only -> 401)
+            assert (
+                client.post(
+                    f"/facts/{sample_fact_id}/recall",
+                    json={"reason": "Reviewer attempting recall"},
+                    headers=rev_headers,
+                ).status_code
+                == 401
+            )
+            assert (
+                client.post(
+                    f"/facts/{sample_fact_id}/recall",
+                    json={"reason": "Reviewer passing reviewer key inside X-Admin-Key"},
+                    headers={"X-Admin-Key": "separate_reviewer_secret"},
+                ).status_code
+                == 401
+            )
+            dummy_cand = _make_candidate(
+                topic_query="koala",
+                resolved_topic="Koala",
+                fact_text="Koalas sleep up to twenty hours a day in eucalyptus trees.",
+            )
+            assert (
+                client.post("/catalogue/ingest", json=dummy_cand.model_dump(), headers=rev_headers).status_code
+                == 401
+            )
+            # Admin key still works on ingest
+            assert (
+                client.post("/catalogue/ingest", json=dummy_cand.model_dump(), headers=admin_headers).status_code
+                == 200
+            )
+
+            # 4. Topic length cap rejects overly long topic strings (>80 chars) with 422
+            too_long = "x" * 85
+            assert client.post("/generate", json={"topic": too_long}, headers=rev_headers).status_code == 422
+
+            # 5. Cached / already-catalogued topic ("octopus", "cow") returns immediately WITHOUT calling the LLM
+            r_cached = client.post("/generate", json={"topic": "cow"}, headers=rev_headers)
+            assert r_cached.status_code == 200
+            d_cached = r_cached.json()
+            assert d_cached["cached_result"] is True
+            assert len(d_cached["kept_facts"]) > 0
+            assert spy.called_topics == []  # 0 pipeline calls!
+
+            # 6. Reviewer generates 2 new uncached topics -> succeeds, and re-asking either hits cache with 0 extra calls
+            r_g1 = client.post("/generate", json={"topic": "honeybee"}, headers=rev_headers)
+            assert r_g1.status_code == 200 and r_g1.json()["cached_result"] is False
+            assert spy.called_topics == ["honeybee"]
+
+            r_g1_again = client.post("/generate", json={"topic": "honeybee"}, headers=rev_headers)
+            assert r_g1_again.status_code == 200 and r_g1_again.json()["cached_result"] is True
+            assert spy.called_topics == ["honeybee"]  # Still 1 call!
+
+            r_g2 = client.post("/generate", json={"topic": "narwhal"}, headers=rev_headers)
+            assert r_g2.status_code == 200
+            assert spy.called_topics == ["honeybee", "narwhal"]
+
+            # 7. 3rd uncached topic within the hour triggers 429 with explicit reset timestamp & Retry-After header
+            r_g3 = client.post("/generate", json={"topic": "axolotl"}, headers=rev_headers)
+            assert r_g3.status_code == 429
+            assert "Retry-After" in r_g3.headers
+            detail = r_g3.json()["detail"]
+            assert "Resets in" in detail and "2/hour" in detail
+            assert spy.called_topics == ["honeybee", "narwhal"]
+    finally:
+        backend.close()

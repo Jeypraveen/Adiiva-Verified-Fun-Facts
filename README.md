@@ -6,7 +6,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 ## Key Measured Highlights
 - **All-In Generation & Verification Cost**: **`$0.1623` per 1,000 kept facts** across 10 diverse sample topics (`$0.1900 / 1,000` on the 8-topic hard-case benchmark) — **2.6$\times$–3.1$\times$ under the `$0.50` constraint**, including all rejected candidates, thin topics, and internal reasoning tokens.
-- **External Cross-Provider Judge Agreement (`gemini-3.8-flash`)**: **`92.65%` (`63/68`)** True & Safe agreement on kept facts and **`88.89%`** Recall on real non-duplicate rejected candidates (zero manual human labelling).
+- **External Cross-Provider Judge Agreement (`gemini-3.8-flash`)**: **`92.65%` (`63/68`)** True & Safe agreement on kept facts and **`88.89%`** Recall on real non-duplicate rejected candidates (zero manual human labelling). Note that [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) and the judge-agreement numbers come from the pipeline before Fix 1 (`temperature=0.1`, unbatched verifier), whereas Fix 1 (`temperature=0.0`, batched verifier with missing-verdict retry) was validated by the separate `Run A` versus `Run B` rerun, whose overlap (`97.44%` symmetric, `100.0%` directional) is a semantic measure (`cosine >= 0.78`) on 3 topics.
 - **Fetch Throughput & Server Latency**: **`1,826.4 RPS`** sustained on a single Uvicorn worker under 50-user Locust load (`0.00%` failures), with **server-measured `p50 = 0.152 ms`, `p95 = 0.953 ms`, `p99 = 12.996 ms`** (`< 50 ms` target; unknown-topic misses take `0.037 ms` p99).
 - **Restart-Durable State**: Supports local `sqlite3` (WAL mode) out of the box and **Turso Cloud SQLite** via `TURSO_DATABASE_URL` so per-reader seen history and recall tombstones survive container spin-downs and restarts.
 
@@ -47,7 +47,8 @@ Variables in `.env`:
 - `GROQ_API_KEY`: Required only for live Part 1 generation/benchmark calls (**never** used by `GET /fetch` or offline tests).
 - `GEMINI_API_KEY`: Required only for Part 3 secondary benchmark (`gemini-3.5-flash-lite`) and external evaluation judge (`gemini-3.8-flash`).
 - `TURSO_DATABASE_URL` & `TURSO_AUTH_TOKEN`: Optional locally (when empty, the server uses local `data/catalogue.db` in SQLite WAL mode); set in production so recalls and `reader_seen` persist across container restarts.
-- `ADMIN_API_KEY`: Protects write/LLM endpoints (`POST /generate`, `POST /catalogue/ingest`, `POST /facts/{id}/recall`) via the `X-Admin-Key` request header.
+- `ADMIN_API_KEY`: Protects admin-only mutations (`POST /catalogue/ingest`, `POST /facts/{id}/recall`) and admin `POST /generate` calls via `X-Admin-Key`.
+- `REVIEWER_API_KEY`: Separate reviewer access key accepted **only** on `POST /generate` (via `X-Reviewer-Key`, capped by `REVIEWER_MAX_GENERATES_PER_HOUR=3` and `REVIEWER_MAX_GENERATES_PER_DAY=10`, with cached/catalogued topics returning immediately without LLM calls).
 
 ### 3. Run Offline Tests (No API Keys or Internet Required)
 ```bash
@@ -81,9 +82,9 @@ curl -X POST "http://127.0.0.1:8000/facts/<FACT_ID>/recall" \
   -H "Content-Type: application/json" \
   -d '{"reason": "Incorrect detail spotted during review"}'
 
-# Generate & verify a new topic into the catalogue (protected by X-Admin-Key + 5/min rate limit)
+# Generate & verify a new topic as a reviewer (X-Reviewer-Key; 3/hour & 10/day quota cap; cached topics return immediately)
 curl -X POST "http://127.0.0.1:8000/generate" \
-  -H "X-Admin-Key: change_me_before_deploy" \
+  -H "X-Reviewer-Key: change_me_reviewer_key_before_deploy" \
   -H "Content-Type: application/json" \
   -d '{"topic": "honeybee", "ingest": true}'
 ```

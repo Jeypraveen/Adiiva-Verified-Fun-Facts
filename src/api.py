@@ -1,22 +1,30 @@
 """FastAPI application exposing Part 1 (protected /generate) and Part 2 (/fetch, /recall, /audit).
 
 Key architectural rules:
-- GET /fetch NEVER calls an LLM, NEVER queries Wikipedia/Wikidata, and NEVER loads
-  the ONNX embedding model.
-- Write/LLM endpoints (POST /generate, POST /catalogue/ingest, POST /facts/{id}/recall)
-  require X-Admin-Key (when ADMIN_API_KEY is configured) and enforce a sliding-window
-  generation rate cap so public visitors cannot exhaust free LLM quotas.
+- GET /fetch NEVER calls an LLM, NEVER queries Wikipedia/Wikidata, NEVER loads
+  the ONNX embedding model, and requires NO authentication.
+- Admin-only mutations (POST /catalogue/ingest, POST /facts/{id}/recall) require
+  a valid X-Admin-Key matching ADMIN_API_KEY; REVIEWER_API_KEY is strictly rejected.
+- POST /generate accepts either REVIEWER_API_KEY (via X-Reviewer-Key / X-API-Key /
+  X-Admin-Key) or ADMIN_API_KEY (via X-Admin-Key), returns cached/catalogued topics
+  immediately with zero LLM calls, caps topic length, and enforces per-key hourly/daily
+  limits plus a global sliding-window burst cap with explicit reset timestamps on 429.
 """
 
 from __future__ import annotations
 
 from collections import deque
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+import hashlib
+import math
+import secrets
+import threading
 import time
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.catalogue import (
     AgeBand,
@@ -30,14 +38,40 @@ from src.db import DatabaseBackend
 from src.models import FactCandidateRecord, TopicRunResult
 from src.pipeline import FactPipeline
 
+MAX_GENERATE_TOPIC_LENGTH = 80
+
 
 class RecallRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
 
 
 class GenerateRequest(BaseModel):
-    topic: str = Field(..., min_length=1, max_length=120)
+    topic: str = Field(..., min_length=1, max_length=MAX_GENERATE_TOPIC_LENGTH)
     ingest: bool = True
+
+    @field_validator("topic")
+    @classmethod
+    def _strip_and_require_non_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Topic must not be blank.")
+        if len(cleaned) > MAX_GENERATE_TOPIC_LENGTH:
+            raise ValueError(f"Topic must be at most {MAX_GENERATE_TOPIC_LENGTH} characters.")
+        return cleaned
+
+
+def _format_reset_detail(
+    label: str,
+    limit: int,
+    unit: str,
+    window_sec: float,
+    oldest_monotonic: float,
+    now_monotonic: float,
+) -> tuple[str, int]:
+    retry_sec = max(1, int(math.ceil(window_sec - (now_monotonic - oldest_monotonic))))
+    reset_iso = datetime.fromtimestamp(time.time() + retry_sec, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    msg = f"{label} reached ({limit}/{unit}). Resets in {retry_sec}s at {reset_iso}."
+    return msg, retry_sec
 
 
 def create_app(
@@ -49,8 +83,13 @@ def create_app(
     auto_seed: bool = True,
     use_embeddings_for_ingest_dedupe: bool = True,
     max_generates_per_minute: int = 5,
+    per_key_max_per_hour: int | None = None,
+    per_key_max_per_day: int | None = None,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
+    hourly_cap = per_key_max_per_hour if per_key_max_per_hour is not None else cfg.reviewer_max_generates_per_hour
+    daily_cap = per_key_max_per_day if per_key_max_per_day is not None else cfg.reviewer_max_generates_per_day
+
     owns_backend = backend is None
     db_backend, detected_kind = (
         (backend, backend_kind) if backend is not None else create_database_backend(cfg)
@@ -60,7 +99,11 @@ def create_app(
         backend_kind=detected_kind,
         use_embeddings_for_ingest_dedupe=use_embeddings_for_ingest_dedupe,
     )
+
+    rate_lock = threading.Lock()
     gen_timestamps: deque[float] = deque()
+    per_key_hour_timestamps: dict[str, deque[float]] = {}
+    per_key_day_timestamps: dict[str, deque[float]] = {}
     lazy_pipeline_holder: list[FactPipeline] = [pipeline] if pipeline is not None else []
 
     def get_pipeline() -> FactPipeline:
@@ -68,10 +111,36 @@ def create_app(
             lazy_pipeline_holder.append(FactPipeline(settings=cfg))
         return lazy_pipeline_holder[0]
 
-    def verify_admin_key(x_admin_key: Annotated[str | None, Header()] = None) -> None:
-        expected = cfg.admin_api_key
-        if expected and x_admin_key != expected:
+    def verify_admin_key(
+        x_admin_key: str | None = Header(default=None),
+    ) -> None:
+        """Strictly enforce ADMIN_API_KEY; REVIEWER_API_KEY is never accepted here."""
+        expected_admin = cfg.admin_api_key
+        if not expected_admin or not x_admin_key or not secrets.compare_digest(x_admin_key, expected_admin):
             raise HTTPException(status_code=401, detail="Invalid or missing X-Admin-Key header.")
+
+    def verify_generate_key(
+        x_reviewer_key: str | None = Header(default=None),
+        x_api_key: str | None = Header(default=None),
+        x_admin_key: str | None = Header(default=None),
+    ) -> str:
+        """Accept REVIEWER_API_KEY or ADMIN_API_KEY for POST /generate and return a hashed key bucket ID."""
+        expected_admin = cfg.admin_api_key
+        expected_reviewer = cfg.reviewer_api_key
+
+        if expected_admin and x_admin_key and secrets.compare_digest(x_admin_key, expected_admin):
+            digest = hashlib.sha256(f"admin:{x_admin_key}".encode("utf-8")).hexdigest()[:16]
+            return f"admin:{digest}"
+
+        candidate_rev = x_reviewer_key or x_api_key or x_admin_key
+        if expected_reviewer and candidate_rev and secrets.compare_digest(candidate_rev, expected_reviewer):
+            digest = hashlib.sha256(f"reviewer:{candidate_rev}".encode("utf-8")).hexdigest()[:16]
+            return f"reviewer:{digest}"
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API key for POST /generate. Supply X-Reviewer-Key (or X-Admin-Key).",
+        )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -152,17 +221,48 @@ def create_app(
             raise HTTPException(status_code=409, detail=reason or "Candidate refused by catalogue.")
         return {"accepted": True, "fact_id": fact_id}
 
-    @app.post("/generate", response_model=TopicRunResult, dependencies=[Depends(verify_admin_key)])
-    def generate_topic(req: GenerateRequest) -> TopicRunResult:
-        now = time.monotonic()
-        while gen_timestamps and (now - gen_timestamps[0]) > 60.0:
-            gen_timestamps.popleft()
-        if len(gen_timestamps) >= max_generates_per_minute:
-            raise HTTPException(
-                status_code=429,
-                detail="Generation endpoint rate cap reached; try again in 60 seconds.",
-            )
-        gen_timestamps.append(now)
+    @app.post("/generate", response_model=TopicRunResult)
+    def generate_topic(
+        req: GenerateRequest,
+        key_bucket: str = Depends(verify_generate_key),
+    ) -> TopicRunResult:
+        # 1. Cached / already-catalogued topics return immediately without calling the LLM or spending quota
+        cached = catalogue.get_cached_topic_run(req.topic)
+        if cached is not None:
+            return cached
+
+        # 2. Enforce strict per-key hourly/daily caps + global per-minute sliding window before calling Groq
+        with rate_lock:
+            now = time.monotonic()
+            q_hr = per_key_hour_timestamps.setdefault(key_bucket, deque())
+            while q_hr and (now - q_hr[0]) > 3600.0:
+                q_hr.popleft()
+            if len(q_hr) >= hourly_cap:
+                msg, retry_sec = _format_reset_detail(
+                    "Per-key hourly generation limit", hourly_cap, "hour", 3600.0, q_hr[0], now
+                )
+                raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+
+            q_day = per_key_day_timestamps.setdefault(key_bucket, deque())
+            while q_day and (now - q_day[0]) > 86400.0:
+                q_day.popleft()
+            if len(q_day) >= daily_cap:
+                msg, retry_sec = _format_reset_detail(
+                    "Per-key daily generation limit", daily_cap, "day", 86400.0, q_day[0], now
+                )
+                raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+
+            while gen_timestamps and (now - gen_timestamps[0]) > 60.0:
+                gen_timestamps.popleft()
+            if len(gen_timestamps) >= max_generates_per_minute:
+                msg, retry_sec = _format_reset_detail(
+                    "Generation sliding-window rate cap", max_generates_per_minute, "minute", 60.0, gen_timestamps[0], now
+                )
+                raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+
+            q_hr.append(now)
+            q_day.append(now)
+            gen_timestamps.append(now)
 
         pipe = get_pipeline()
         existing_rows = catalogue.db.query_all("SELECT fact_text FROM facts WHERE status = 'active'")
@@ -176,6 +276,7 @@ def create_app(
                 catalogue.ingest_candidate(k)
             for rej in res.rejected_candidates:
                 catalogue.ingest_candidate(rej)
+        catalogue.store_cached_topic_run(req.topic, res)
         return res
 
     return app

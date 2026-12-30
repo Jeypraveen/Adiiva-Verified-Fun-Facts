@@ -161,3 +161,4 @@ class TopicRunResult(BaseModel):
     total_reasoning_tokens: int = 0
     total_cost_usd: float = 0.0
     cost_per_1000_kept_usd: float | None = None
+    cached_result: bool = False

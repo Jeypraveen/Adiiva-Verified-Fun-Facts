@@ -34,7 +34,7 @@ from src.checks import DedupeChecker, fact_norm_hash
 from src.config import Settings
 from src.db import DatabaseBackend, LocalSQLiteBackend, TursoHTTPBackend
 from src.matcher import TopicMatcher, normalize_alias_key
-from src.models import FactCandidateRecord
+from src.models import EvidenceSnippet, FactCandidateRecord, SevenChecks, TopicRunResult
 
 AgeBand = Literal["6-8", "9-12", "6-12"]
 Strictness = Literal["strict", "standard"]
@@ -131,6 +131,8 @@ class CatalogueService:
         self._l1: _L1Snapshot | None = None
         # Bounded write-through seen cache (avoids an extra SELECT round-trip per fetch for active readers)
         self._reader_seen_cache: dict[str, set[str]] = {}
+        # Fast topic-run cache so repeated POST /generate on known topics returns immediately with 0 LLM calls
+        self._topic_run_cache: dict[str, TopicRunResult] = {}
 
     def warm_cache(self) -> None:
         self._get_l1()
@@ -138,6 +140,100 @@ class CatalogueService:
     def invalidate_cache(self) -> None:
         with self._cache_lock:
             self._l1 = None
+            self._topic_run_cache.clear()
+
+    def store_cached_topic_run(self, topic_query: str, result: TopicRunResult) -> None:
+        norm = normalize_alias_key(topic_query)
+        if not norm:
+            return
+        with self._cache_lock:
+            if len(self._topic_run_cache) > 500:
+                self._topic_run_cache.clear()
+            self._topic_run_cache[norm] = result
+
+    def get_cached_topic_run(self, topic_query: str) -> TopicRunResult | None:
+        """Return an immediate 0-LLM TopicRunResult if the topic is already in memory or the durable catalogue."""
+        norm = normalize_alias_key(topic_query)
+        if not norm:
+            return None
+
+        with self._cache_lock:
+            mem = self._topic_run_cache.get(norm)
+        if mem is not None:
+            return mem.model_copy(
+                update={
+                    "topic_query": topic_query,
+                    "cached_result": True,
+                    "call_ledger": [],
+                }
+            )
+
+        snap = self._get_l1()
+        m_res = snap.matcher.match(topic_query)
+        # Only exact/alias or plural stem matches count as already-generated topics (never fuzzy typo guesses)
+        if not m_res.matched_topic_ids or m_res.match_strategy not in ("exact_alias", "stemmed_alias"):
+            return None
+
+        placeholders = ", ".join("?" for _ in m_res.matched_topic_ids)
+        rows = self.db.query_all(
+            f"""
+            SELECT f.*, t.canonical_title, t.sense_label, t.entity_kind, t.wikidata_qid
+            FROM facts f
+            JOIN topics t ON t.topic_id = f.topic_id
+            WHERE f.topic_id IN ({placeholders}) AND f.status = 'active'
+            ORDER BY f.fun_score DESC, f.fact_id ASC
+            LIMIT 10
+            """,
+            list(m_res.matched_topic_ids),
+        )
+
+        resolved_senses: list[str] = []
+        for tid in m_res.matched_topic_ids:
+            t_meta = snap.topics_by_id.get(tid)
+            if t_meta:
+                title = t_meta["canonical_title"]
+                s_lbl = t_meta["sense_label"]
+                resolved_senses.append(f"{title} ({s_lbl})" if s_lbl else title)
+
+        kept_records: list[FactCandidateRecord] = []
+        for rank_idx, row in enumerate(rows, start=1):
+            ev_list = [EvidenceSnippet.model_validate(e) for e in json.loads(row["evidence_json"])]
+            checks_obj = SevenChecks.model_validate_json(row["checks_json"])
+            kept_records.append(
+                FactCandidateRecord(
+                    run_id=row["run_id"],
+                    topic_query=topic_query,
+                    resolved_topic=row["canonical_title"],
+                    sense_label=row["sense_label"],
+                    entity_kind=row["entity_kind"],
+                    wikidata_qid=row["wikidata_qid"],
+                    fact_text=row["fact_text"],
+                    decision="kept",
+                    rank=rank_idx,
+                    checks=checks_obj,
+                    rejection_reasons=[],
+                    min_age=int(row["min_age"]),
+                    safety_level=row["safety_level"],
+                    fun_score=int(row["fun_score"]),
+                    evidence=ev_list,
+                    direct_cost_usd=float(row["direct_cost_usd"]),
+                    allocated_cost_per_kept_usd=row["allocated_cost_per_kept_usd"],
+                    generator_model=row["generator_model"],
+                    verifier_model=row["verifier_model"],
+                )
+            )
+
+        return TopicRunResult(
+            run_id=rows[0]["run_id"] if rows else "run_cached",
+            topic_query=topic_query,
+            is_ambiguous=m_res.ambiguous,
+            resolved_senses=resolved_senses,
+            kept_facts=kept_records,
+            rejected_candidates=[],
+            call_ledger=[],
+            total_cost_usd=0.0,
+            cached_result=True,
+        )
 
     def _get_l1(self) -> _L1Snapshot:
         with self._cache_lock:

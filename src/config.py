@@ -76,6 +76,9 @@ class Settings:
     turso_database_url: str = field(repr=False, default="")
     turso_auth_token: str = field(repr=False, default="")
     admin_api_key: str = field(repr=False, default="")
+    reviewer_api_key: str = field(repr=False, default="")
+    reviewer_max_generates_per_hour: int = 3
+    reviewer_max_generates_per_day: int = 10
     sqlite_db_path: Path = PROJECT_ROOT / "data" / "catalogue.db"
     cache_dir: Path = PROJECT_ROOT / ".cache"
 
@@ -85,12 +88,17 @@ class Settings:
         cache_rel = os.environ.get("CACHE_DIR", ".cache").strip()
         db_path = Path(db_rel) if Path(db_rel).is_absolute() else PROJECT_ROOT / db_rel
         cache_path = Path(cache_rel) if Path(cache_rel).is_absolute() else PROJECT_ROOT / cache_rel
+        per_hour = max(1, int(os.environ.get("REVIEWER_MAX_GENERATES_PER_HOUR", "3").strip() or "3"))
+        per_day = max(1, int(os.environ.get("REVIEWER_MAX_GENERATES_PER_DAY", "10").strip() or "10"))
         return cls(
             groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),
             gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
             turso_database_url=os.environ.get("TURSO_DATABASE_URL", "").strip(),
             turso_auth_token=os.environ.get("TURSO_AUTH_TOKEN", "").strip(),
             admin_api_key=os.environ.get("ADMIN_API_KEY", "").strip(),
+            reviewer_api_key=os.environ.get("REVIEWER_API_KEY", "").strip(),
+            reviewer_max_generates_per_hour=per_hour,
+            reviewer_max_generates_per_day=per_day,
             sqlite_db_path=db_path,
             cache_dir=cache_path,
         )
