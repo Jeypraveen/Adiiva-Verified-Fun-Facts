@@ -1,7 +1,8 @@
 # Project Handoff Status — Verified Fun Facts at Scale
 
 **Snapshot Date**: `2026-12-30` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
-**Current Stage**: Phases A–E **Complete & Verified Locally** (`22/22` tests passing); Phases F (Public Cloud Deployment & Demo Video Recording) and G (Final Submission Audit) **Remaining**.
+**Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
+**Current Stage**: Phases A–E + Fixes 1–2 & Render Deploy Config **Complete & Verified** (`24/24` tests passing); Live Render Service Launch, Demo Video Recording, and Final Submission Audit **Remaining**.
 
 ---
 

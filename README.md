@@ -14,6 +14,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 ## Deployed API & How Reviewers Use It
 
+- **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts
 - **Deployed Base URL**: `<RENDER_URL>` *(OpenAPI interactive docs: `<RENDER_URL>/docs`)*
 - **Public Read & Health Endpoints (No API Key, Zero LLM Calls)**:
   - `GET <RENDER_URL>/healthz` — Tiny public health and active-catalogue summary (`status`, `backend`, `topics`, `active_facts`).
