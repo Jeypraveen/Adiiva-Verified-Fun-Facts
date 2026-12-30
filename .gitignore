@@ -37,6 +37,15 @@ dist/
 build/
 *.egg-info/
 
+# Archives, node_modules & large model weights
+*.zip
+*.tar.gz
+node_modules/
+*.onnx
+*.safetensors
+*.bin
+*.pt
+
 # OS / IDE clutter
 .DS_Store
 Thumbs.db
