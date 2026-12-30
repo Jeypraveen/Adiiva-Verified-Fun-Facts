@@ -62,6 +62,38 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
     raise json.JSONDecodeError("Could not extract valid JSON object or array", cleaned, 0)
 
 
+def salvage_partial_verdicts_json(raw_text: str) -> dict[str, Any]:
+    """Extract all complete verdict dicts emitted before a max-tokens stream truncation."""
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        return {"verdicts": [], "_truncated": True}
+
+    start_search = 0
+    v_key = cleaned.find('"verdicts"')
+    if v_key != -1:
+        arr_open = cleaned.find("[", v_key)
+        if arr_open != -1:
+            start_search = arr_open + 1
+
+    decoder = json.JSONDecoder()
+    salvaged: list[dict[str, Any]] = []
+    pos = start_search
+    n = len(cleaned)
+    while pos < n:
+        brace = cleaned.find("{", pos)
+        if brace == -1:
+            break
+        try:
+            obj, end_offset = decoder.raw_decode(cleaned[brace:])
+            if isinstance(obj, dict) and "index" in obj:
+                salvaged.append(obj)
+            pos = brace + max(1, end_offset)
+        except json.JSONDecodeError:
+            # Reached the truncated trailing object
+            break
+    return {"verdicts": salvaged, "_truncated": True}
+
+
 class LLMClient:
     """Synchronous HTTP client for Groq and Gemini with disk cache and rate-limit awareness."""
 
@@ -193,14 +225,14 @@ class LLMClient:
                 ledger=ledger,
             )
 
-        if use_cache and self.cache.enabled:
+        if use_cache and self.cache.enabled and not result.get("parsed_json", {}).get("_truncated"):
             self.cache.set("llm", cache_key, result)
         return result["parsed_json"]
 
     def _pace_groq_if_needed(self, model: str, est_tokens: int) -> None:
         rem = self._groq_remaining_tpm.get(model)
         if rem is not None and rem < max(est_tokens + 400, 2200):
-            wait_s = min(max(self._groq_reset_sec.get(model, 6.0), 2.0), 25.0)
+            wait_s = min(max(self._groq_reset_sec.get(model, 6.0) + 1.0, 2.0), 45.0)
             time.sleep(wait_s)
 
     def _update_groq_headers(self, model: str, headers: httpx.Headers) -> None:
@@ -285,8 +317,16 @@ class LLMClient:
                 c_tok = int(usage.get("completion_tokens", 0))
                 r_tok = int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0))
                 t_tok = int(usage.get("total_tokens", p_tok + c_tok))
-                content = body["choices"][0]["message"]["content"]
-                parsed = extract_json_object(content)
+                choice0 = body["choices"][0]
+                content = (choice0.get("message") or {}).get("content") or ""
+                finish_reason = choice0.get("finish_reason") or ""
+                try:
+                    parsed = extract_json_object(content)
+                except json.JSONDecodeError:
+                    if stage == "verify" and (finish_reason == "length" or '"verdicts"' in content or not content.strip()):
+                        parsed = salvage_partial_verdicts_json(content)
+                    else:
+                        raise
 
                 ledger.append(
                     CallCostRecord(
@@ -425,9 +465,16 @@ class LLMClient:
                 # Gemini Paid Tier bills output + thinking tokens together at the output rate
                 c_tok = vis_tok + r_tok
                 t_tok = int(meta.get("totalTokenCount", p_tok + c_tok))
-                parts = body["candidates"][0]["content"]["parts"]
+                parts = (body.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+                finish_reason = (body.get("candidates") or [{}])[0].get("finishReason") or ""
                 text_out = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-                parsed = extract_json_object(text_out)
+                try:
+                    parsed = extract_json_object(text_out)
+                except json.JSONDecodeError:
+                    if stage == "verify" and ("MAX_TOKENS" in str(finish_reason) or '"verdicts"' in text_out or not text_out.strip()):
+                        parsed = salvage_partial_verdicts_json(text_out)
+                    else:
+                        raise
 
                 ledger.append(
                     CallCostRecord(

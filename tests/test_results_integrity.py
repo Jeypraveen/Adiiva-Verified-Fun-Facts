@@ -30,6 +30,12 @@ def test_measured_phase_d_artifacts_exist_and_meet_constraints() -> None:
     cost = eval_data["cost_analysis"]
     assert 0.01 < cost["measured_cost_per_1000_kept_usd"] <= 0.50
 
+    rerun = eval_data["uncached_rerun_comparability"]
+    assert rerun["stays_under_0_50_usd_cap"] is True
+    assert rerun["measured_cost_per_1000_kept_usd_fix1_reruns"] <= 0.50
+    assert rerun["verifier_incomplete_rejections_count"] == 0
+    assert rerun["mean_symmetric_semantic_overlap_rate"] >= 0.85
+
     # 2. Benchmark checks (4 configurations compared)
     configs = {c["config_id"]: c for c in bench_data["configurations"]}
     assert set(configs.keys()) == {

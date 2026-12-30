@@ -364,7 +364,9 @@
       "reasoning_tokens_share_of_total_cost_pct": 27.0,
       "spent_on_kept_candidates_pct": 79.2,
       "spent_on_rejected_and_thin_overhead_pct": 20.8
-    }
+    },
+    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.1959,
+    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.0589
   },
   "rejection_breakdown_10_sample_topics": {
     "true": 6,
@@ -375,40 +377,124 @@
     "fits_the_age": 1
   },
   "uncached_rerun_comparability": {
-    "mode": "Live uncached rerun (use_llm_cache=False, dedupe_scope='batch_only')",
+    "mode": "Two fresh live uncached passes (Run A vs Run B, temperature=0.0, verifier_batch_size=7, max_output_tokens=3200, dedupe_scope='batch_only')",
     "topics_tested": [
+      "Godzilla",
       "octopus",
-      "the moon",
-      "Godzilla"
+      "the moon"
     ],
-    "live_tokens_spent": 9287,
-    "mean_semantic_overlap_rate": 0.5238,
+    "live_tokens_spent": 22264,
+    "live_reasoning_tokens_spent": 4269,
+    "live_api_calls": {
+      "gpt_oss_20b_generate": 6,
+      "gpt_oss_120b_verify": 10,
+      "total": 16
+    },
+    "verifier_incomplete_rejections_count": 0,
+    "total_kept_across_6_runs": 45,
+    "total_paid_equivalent_cost_usd": 0.008817,
+    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.1959,
+    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.137,
+    "cost_delta_per_1000_kept_usd_same_3_topics": 0.0589,
+    "stays_under_0_50_usd_cap": true,
+    "mean_semantic_overlap_rate": 1.0,
+    "mean_symmetric_semantic_overlap_rate": 0.9744,
     "per_topic": [
       {
+        "topic": "Godzilla",
+        "run_a_kept_count": 6,
+        "run_b_kept_count": 6,
+        "kept_count_abs_diff": 0,
+        "run_a_rejected_count": 4,
+        "run_b_rejected_count": 4,
+        "run_a_rejection_breakdown": {
+          "true": 1,
+          "neutral": 3
+        },
+        "run_b_rejection_breakdown": {
+          "true": 1,
+          "neutral": 3
+        },
+        "semantic_fact_overlap_rate_cos_0_78": 1.0,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
+        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
+        "mean_best_pair_cosine": 1.0
+      },
+      {
         "topic": "octopus",
-        "run1_kept_count": 7,
-        "run2_uncached_kept_count": 4,
-        "kept_count_abs_diff": 3,
-        "semantic_fact_overlap_rate_cos_0_78": 0.5714,
-        "mean_best_pair_cosine": 0.8557
+        "run_a_kept_count": 6,
+        "run_b_kept_count": 7,
+        "kept_count_abs_diff": 1,
+        "run_a_rejected_count": 4,
+        "run_b_rejected_count": 3,
+        "run_a_rejection_breakdown": {
+          "true": 4
+        },
+        "run_b_rejection_breakdown": {
+          "true": 3
+        },
+        "semantic_fact_overlap_rate_cos_0_78": 1.0,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 0.8571,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.9231,
+        "mean_best_pair_cosine": 1.0
       },
       {
         "topic": "the moon",
-        "run1_kept_count": 10,
-        "run2_uncached_kept_count": 0,
-        "kept_count_abs_diff": 10,
-        "semantic_fact_overlap_rate_cos_0_78": 0.0,
-        "mean_best_pair_cosine": 0.0
-      },
-      {
-        "topic": "Godzilla",
-        "run1_kept_count": 6,
-        "run2_uncached_kept_count": 6,
+        "run_a_kept_count": 10,
+        "run_b_kept_count": 10,
         "kept_count_abs_diff": 0,
+        "run_a_rejected_count": 2,
+        "run_b_rejected_count": 1,
+        "run_a_rejection_breakdown": {
+          "new": 1,
+          "fun": 1
+        },
+        "run_b_rejection_breakdown": {
+          "new": 1
+        },
         "semantic_fact_overlap_rate_cos_0_78": 1.0,
-        "mean_best_pair_cosine": 0.9644
+        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
+        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
+        "mean_best_pair_cosine": 0.9569
       }
-    ]
+    ],
+    "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
+      "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
+      "mean_old_to_run_a_overlap_cos_0_78": 0.8714,
+      "mean_old_to_run_b_overlap_cos_0_78": 0.919,
+      "per_topic": [
+        {
+          "topic": "Godzilla",
+          "old_ten_topics_kept_count": 6,
+          "run_a_kept_count": 6,
+          "run_b_kept_count": 6,
+          "old_to_run_a_overlap_cos_0_78": 1.0,
+          "old_to_run_b_overlap_cos_0_78": 1.0,
+          "symmetric_old_vs_run_a_cos_0_78": 1.0,
+          "symmetric_old_vs_run_b_cos_0_78": 1.0
+        },
+        {
+          "topic": "octopus",
+          "old_ten_topics_kept_count": 7,
+          "run_a_kept_count": 6,
+          "run_b_kept_count": 7,
+          "old_to_run_a_overlap_cos_0_78": 0.7143,
+          "old_to_run_b_overlap_cos_0_78": 0.8571,
+          "symmetric_old_vs_run_a_cos_0_78": 0.7692,
+          "symmetric_old_vs_run_b_cos_0_78": 0.8571
+        },
+        {
+          "topic": "the moon",
+          "old_ten_topics_kept_count": 10,
+          "run_a_kept_count": 10,
+          "run_b_kept_count": 10,
+          "old_to_run_a_overlap_cos_0_78": 0.9,
+          "old_to_run_b_overlap_cos_0_78": 0.9,
+          "symmetric_old_vs_run_a_cos_0_78": 0.95,
+          "symmetric_old_vs_run_b_cos_0_78": 0.95
+        }
+      ]
+    }
   },
   "judge_tokens_used": 34572
 }

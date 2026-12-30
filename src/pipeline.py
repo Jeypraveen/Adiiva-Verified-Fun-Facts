@@ -215,6 +215,28 @@ def _coerce_verdict(raw: Any, default_fail_reason: str) -> CheckVerdict:
     return CheckVerdict(passed=False, reason=default_fail_reason)
 
 
+def _is_complete_verdict_dict(v_item: Any) -> bool:
+    """Return True only when a verifier JSON item carries complete check fields."""
+    if not isinstance(v_item, dict) or "index" not in v_item:
+        return False
+    if isinstance(v_item.get("failed"), dict):
+        return True
+    required_keys = ("true", "safe", "fun", "fits_the_age", "clear_on_its_own", "neutral")
+    return all(isinstance(v_item.get(k), dict) for k in required_keys)
+
+
+def _snippet_sort_key(cid: str) -> tuple[int, str]:
+    digits = "".join(ch for ch in cid if ch.isdigit())
+    return (int(digits) if digits else 9999, cid)
+
+
+def _canonical_candidate_sort_key(cand: dict[str, Any]) -> tuple[Any, ...]:
+    """Deterministic pre-verification ordering so reruns verify and dedupe identically."""
+    cits = tuple(_snippet_sort_key(cid) for cid in (cand.get("citations") or [])) or ((9999, ""),)
+    ft = str(cand.get("fact_text") or "")
+    return (cits, len(ft), fact_norm_hash(ft), ft)
+
+
 def evaluate_single_candidate(
     *,
     fact_text: str,
@@ -327,6 +349,7 @@ class FactPipeline:
         llm_client: LLMClient | None = None,
         retriever: EvidenceRetriever | None = None,
         use_embeddings_for_dedupe: bool = True,
+        verifier_batch_size: int = 7,
     ) -> None:
         self.settings = settings or Settings.from_env()
         validate_allowed_model(generator_model)
@@ -337,6 +360,91 @@ class FactPipeline:
         self.llm = llm_client or LLMClient(self.settings, cache=self.cache)
         self.retriever = retriever or EvidenceRetriever(cache=self.cache)
         self.use_embeddings_for_dedupe = use_embeddings_for_dedupe
+        self.verifier_batch_size = max(1, int(verifier_batch_size))
+
+    def _verify_survivors_in_batches(
+        self,
+        *,
+        sense: ResolvedTopicSense,
+        survivors: list[tuple[int, dict[str, Any]]],
+        ledger: list[CallCostRecord],
+        use_llm_cache: bool,
+    ) -> tuple[dict[int, dict[str, Any]], float]:
+        """Verify survivors in small batches (default 7) and retry ONLY missing indices on truncation."""
+        verdicts_by_orig_idx: dict[int, dict[str, Any]] = {}
+        ledger_start = len(ledger)
+
+        for b_start in range(0, len(survivors), self.verifier_batch_size):
+            batch = survivors[b_start : b_start + self.verifier_batch_size]
+            batch_cands = [c for _, c in batch]
+            batch_verdicts: dict[int, dict[str, Any]] = {}
+
+            try:
+                ver_json = self.llm.complete_json(
+                    stage="verify",
+                    model=self.verifier_model,
+                    prompt=build_verifier_prompt(sense, batch_cands),
+                    ledger=ledger,
+                    temperature=0.0,
+                    max_output_tokens=3200,
+                    use_cache=use_llm_cache,
+                )
+            except RuntimeError:
+                ver_json = {"verdicts": [], "_truncated": True}
+
+            for v_item in ver_json.get("verdicts") or []:
+                if _is_complete_verdict_dict(v_item):
+                    try:
+                        b_pos = int(v_item["index"])
+                        if 0 <= b_pos < len(batch) and b_pos not in batch_verdicts:
+                            batch_verdicts[b_pos] = v_item
+                    except (TypeError, ValueError):
+                        pass
+
+            # Detect truncated or incomplete verdict list and re-ask ONLY for missing candidates
+            missing_positions = [pos for pos in range(len(batch)) if pos not in batch_verdicts]
+            if missing_positions:
+                missing_cands = [batch[pos][1] for pos in missing_positions]
+                try:
+                    retry_json = self.llm.complete_json(
+                        stage="verify",
+                        model=self.verifier_model,
+                        prompt=build_verifier_prompt(sense, missing_cands),
+                        ledger=ledger,
+                        temperature=0.0,
+                        max_output_tokens=3200,
+                        use_cache=use_llm_cache,
+                    )
+                except RuntimeError:
+                    retry_json = {"verdicts": []}
+
+                for r_item in retry_json.get("verdicts") or []:
+                    if _is_complete_verdict_dict(r_item):
+                        try:
+                            r_pos = int(r_item["index"])
+                            if 0 <= r_pos < len(missing_positions):
+                                orig_b_pos = missing_positions[r_pos]
+                                if orig_b_pos not in batch_verdicts:
+                                    batch_verdicts[orig_b_pos] = r_item
+                        except (TypeError, ValueError):
+                            pass
+
+            for pos, (orig_idx, _) in enumerate(batch):
+                if pos in batch_verdicts:
+                    verdicts_by_orig_idx[orig_idx] = batch_verdicts[pos]
+                else:
+                    # Fail closed explicitly: never silently drop or keep an unverified candidate
+                    verdicts_by_orig_idx[orig_idx] = {
+                        "failed": {
+                            "true": "verifier_incomplete: Verifier failed to return a complete verdict after retry."
+                        },
+                        "min_age": 8,
+                        "safety_level": "standard",
+                        "fun_score": 2,
+                    }
+
+        ver_cost = sum(r.paid_cost_usd for r in ledger[ledger_start:])
+        return verdicts_by_orig_idx, ver_cost
 
     def estimate_topic_tokens(self, topic_query: str) -> dict[str, Any]:
         """Fetch free Wikipedia/Wikidata evidence and estimate total LLM tokens before running."""
@@ -352,9 +460,10 @@ class FactPipeline:
                 continue
             cap = min(per_sense_cap, max(2, len(s.snippets)))
             g_prompt = build_generator_prompt(s, cap)
-            # Prompt + ~850 completion/reasoning for generator, plus ~950 prompt + ~650 completion/reasoning for compact verifier
-            est_tokens += estimate_token_count(g_prompt) + 850 + 1600
-            est_calls += 2
+            ver_batches = max(1, (cap + self.verifier_batch_size - 1) // self.verifier_batch_size)
+            # Generator prompt + ~850 completion/reasoning, plus ~1,350 tokens per compact verifier batch
+            est_tokens += estimate_token_count(g_prompt) + 850 + (1350 * ver_batches)
+            est_calls += 1 + ver_batches
         return {
             "topic": topic_query,
             "senses": len(senses),
@@ -410,8 +519,8 @@ class FactPipeline:
                 model=self.generator_model,
                 prompt=gen_prompt,
                 ledger=ledger,
-                temperature=0.1,
-                max_output_tokens=2200,
+                temperature=0.0,
+                max_output_tokens=2600,
                 use_cache=use_llm_cache,
             )
             gen_cost = sum(r.paid_cost_usd for r in ledger[ledger_before_gen:])
@@ -421,16 +530,23 @@ class FactPipeline:
                 continue
 
             cleaned_cands: list[dict[str, Any]] = []
+            seen_raw_hashes: set[str] = set()
             for item in raw_cands[: req_cap + 2]:
                 if not isinstance(item, dict):
                     continue
                 ft = str(item.get("fact_text") or "").strip()
                 cits = [str(c).strip() for c in (item.get("citations") or []) if str(c).strip()]
                 if ft:
-                    cleaned_cands.append({"fact_text": ft, "citations": cits[:3]})
+                    nh = fact_norm_hash(ft)
+                    if nh not in seen_raw_hashes:
+                        seen_raw_hashes.add(nh)
+                        cleaned_cands.append({"fact_text": ft, "citations": cits[:3]})
 
             if not cleaned_cands:
                 continue
+
+            # Canonical pre-verification sort so reruns verify and dedupe in a stable order
+            cleaned_cands.sort(key=_canonical_candidate_sort_key)
 
             # Pre-screen $0 deterministic rules so already-invalid candidates do not waste Verifier tokens
             snippet_map = {s.snippet_id: s for s in sense.snippets}
@@ -458,26 +574,12 @@ class FactPipeline:
             verdicts_by_orig_idx: dict[int, dict[str, Any]] = {}
             ver_cost = 0.0
             if survivors:
-                ver_prompt = build_verifier_prompt(sense, [c for _, c in survivors])
-                ledger_before_ver = len(ledger)
-                ver_json = self.llm.complete_json(
-                    stage="verify",
-                    model=self.verifier_model,
-                    prompt=ver_prompt,
+                verdicts_by_orig_idx, ver_cost = self._verify_survivors_in_batches(
+                    sense=sense,
+                    survivors=survivors,
                     ledger=ledger,
-                    temperature=0.0,
-                    max_output_tokens=1800,
-                    use_cache=use_llm_cache,
+                    use_llm_cache=use_llm_cache,
                 )
-                ver_cost = sum(r.paid_cost_usd for r in ledger[ledger_before_ver:])
-                for v_item in ver_json.get("verdicts") or []:
-                    if isinstance(v_item, dict) and "index" in v_item:
-                        try:
-                            s_pos = int(v_item["index"])
-                            if 0 <= s_pos < len(survivors):
-                                verdicts_by_orig_idx[survivors[s_pos][0]] = v_item
-                        except (TypeError, ValueError):
-                            pass
 
             n_cands = len(cleaned_cands)
             gen_share = gen_cost / max(1, n_cands)
@@ -486,11 +588,17 @@ class FactPipeline:
             for idx, cand in enumerate(cleaned_cands):
                 ft = cand["fact_text"]
                 cits = cand["citations"]
-                was_sent_to_ver = idx in verdicts_by_orig_idx
-                # If candidate passed pre-rules and was sent to verifier, require a verifier entry
+                was_sent_to_ver = any(orig == idx for orig, _ in survivors)
                 llm_v = verdicts_by_orig_idx.get(idx)
-                if llm_v is None and any(orig == idx for orig, _ in survivors):
-                    llm_v = {"failed": {"true": "Verifier omitted verdict for candidate."}}
+                if llm_v is None and was_sent_to_ver:
+                    llm_v = {
+                        "failed": {
+                            "true": "verifier_incomplete: Verifier failed to return a complete verdict after retry."
+                        },
+                        "min_age": 8,
+                        "safety_level": "standard",
+                        "fun_score": 2,
+                    }
                 checks, min_age, safety_level, fun_score = evaluate_single_candidate(
                     fact_text=ft,
                     cited_ids=cits,
@@ -524,13 +632,14 @@ class FactPipeline:
                 else:
                     all_rejected.append(rec)
 
-        # Order best facts first: fun_score DESC, evidence count DESC, shorter crisp sentence ASC, hash tie-breaker
+        # Order best facts first: fun_score DESC, evidence count DESC, shorter crisp sentence ASC, hash + exact text tie-breaker
         all_passing.sort(
             key=lambda r: (
                 -r.fun_score,
                 -len(r.evidence),
                 len(r.fact_text),
                 fact_norm_hash(r.fact_text),
+                r.fact_text,
             )
         )
         kept = all_passing[:max_kept]

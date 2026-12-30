@@ -38,7 +38,7 @@ All **94 candidates** produced by the primary pipeline (`openai/gpt-oss-20b` Gen
 ### 1.2 Cost per 1,000 Kept Facts & Where the Money Goes
 Across the 10 sample topics (`68` kept facts, `26` rejected candidates, `30,896` total tokens including `4,453` reasoning tokens, `$0.011039` total paid-equivalent spend at published Groq rates):
 
-- **Measured All-In Cost**: **`$0.1623` per 1,000 kept facts** (**3.08$\times$ under the `$0.50` target**, all rejected candidates and the 0-fact thin topic *Pterostichus ebeninus* included; `$0.1900 / 1,000` on the 8-topic hard-case benchmark).
+- **Measured All-In Cost**: **`$0.1623` per 1,000 kept facts** on the 10-topic sample artifact (**3.08$\times$ under the `$0.50` target**, all rejected candidates and the 0-fact thin topic *Pterostichus ebeninus* included; `$0.1900 / 1,000` on the 8-topic hard-case benchmark). After splitting >7-survivor verifier calls into `verifier_batch_size=7` chunks (`max_output_tokens=3200`) to eliminate reasoning truncation, 6 live uncached runs across `Godzilla`, `octopus`, and `the moon` (`45` kept facts, `22,264` tokens, `$0.008817`) measured **`$0.1959` per 1,000 kept facts** (`+$0.0589 / 1,000` vs `$0.1370 / 1,000` on those same 3 rich topics unchunked, still **2.55$\times$ under `$0.50`**).
 
 | Pipeline Cost Component | Cost per 1,000 Kept Facts (USD) | Share of Total Spend |
 | :--- | ---: | ---: |
@@ -59,10 +59,17 @@ Across the 10 sample topics (`68` kept facts, `26` rejected candidates, `30,896`
 ---
 
 ### 1.3 Live Uncached Rerun Comparability (`use_llm_cache=False`, `dedupe_scope="batch_only"`)
-Tested across 3 topics (`9,287` fresh uncached tokens):
-- `Godzilla`: `6` kept (Run 1) vs `6` kept (Run 2) — **`100.0%` semantic overlap** (`mean best-pair cosine = 0.9644`).
-- `octopus`: `7` kept (Run 1) vs `4` kept (Run 2) — **`57.14%` semantic overlap** (`mean best-pair cosine = 0.8557`).
-- `the moon`: `10` kept (Run 1) vs `0` kept (Run 2) — **`0.0%`** (exposed a real verifier reasoning-spike truncation failure mode detailed in Section 3.1 below; overall mean overlap `52.38%`).
+Tested via **two fresh live uncached passes (`Run A` vs `Run B`)** across `Godzilla`, `octopus`, and `the moon` (`16` Groq calls: `6` on `gpt-oss-20b`, `10` on `gpt-oss-120b`; `22,264` total tokens including `4,269` reasoning tokens; `temperature=0.0`, `verifier_batch_size=7`, `max_output_tokens=3200`, canonical pre-verification candidate sorting, and deterministic tie-breaking):
+
+| Topic | `Run A` Kept | `Run B` Kept | Main `Run A -> Run B` Overlap (`cos >= 0.78`) | Main Symmetric Overlap (`2*match / (\|A\|+\|B\|)`) | Mean Best-Pair Cosine | Secondary vs Pre-Fix `ten_topics.jsonl` (`old -> A` / `old -> B`) |
+| :--- | :---: | :---: | ---: | ---: | ---: | ---: |
+| `Godzilla` | 6 | 6 | **100.0%** | **100.0%** | 1.0000 | `100.0%` / `100.0%` (`6` old kept) |
+| `octopus` | 6 | 7 | **100.0%** (`B->A`: `85.71%`) | **92.31%** | 1.0000 | `71.43%` / `85.71%` (`7` old kept) |
+| `the moon` | 10 | 10 | **100.0%** | **100.0%** | 0.9569 | `90.0%` / `90.0%` (`10` old kept) |
+| **3-Topic Mean** | — | — | **100.0%** | **97.44%** | **0.9856** | **`87.14%` / `91.90%`** |
+
+- **Truncation & Completeness**: **`0` `verifier_incomplete` rejections** occurred across all 6 live runs (`the moon` recovered from `0` kept pre-fix to `10/10` kept on both passes).
+- **Remaining Nondeterminism**: Even at `temperature=0.0` with canonical candidate sorting, Groq MoE floating-point routing caused `1` borderline `octopus` candidate to fail `true` in `Run A` (`4` `true` rejections) while passing in `Run B` (`3` `true` rejections), accounting for the `6` vs `7` kept count difference (`92.31%` symmetric overlap).
 
 ---
 
@@ -101,9 +108,9 @@ We select **Configuration 1 (`openai/gpt-oss-20b` Generator + `openai/gpt-oss-12
 
 ## 3. Deliverable #8 — What Does Not Work Yet & Next Steps
 
-1. **Verifier JSON Truncation When Reasoning Tokens Spike (`the moon` Uncached Rerun)**:
-   - *Failure found*: On an uncached 12-candidate batch for `"the moon"`, `gpt-oss-120b` spent most of `max_output_tokens=1800` on internal reasoning and omitted trailing candidate verdicts, causing our fail-closed merger to drop Run 2 to `0` kept facts.
-   - *Next step*: Cap verifier batches at `6` candidates per call (or auto-retry missing indices when `len(verdicts) < len(survivors)`).
+1. **Residual MoE Inference Nondeterminism at `temperature=0.0` (After Fixing Verifier Truncation)**:
+   - *Fixed*: Verifier reasoning-spike JSON truncation (which previously dropped `"the moon"` uncached rerun to `0` kept) was resolved via `verifier_batch_size=7`, `max_output_tokens=3200`, partial-verdict JSON salvage, targeted missing-index retries, and explicit `verifier_incomplete` fail-closed rejection (`0` `verifier_incomplete` rejections and `97.44%` symmetric `Run A` vs `Run B` overlap across `Godzilla`, `octopus`, and `the moon`).
+   - *What still varies*: GPU floating-point / Mixture-of-Experts batch routing in `gpt-oss-20b` and `gpt-oss-120b` is not 100% bit-deterministic at `temperature=0.0`; on `octopus`, 1 borderline candidate flipped on `true` (`6` vs `7` kept).
 2. **Permissive `fun_score = 3` Floor Passing Encyclopedic Facts**:
    - *Failure found*: `gemini-3.8-flash` flagged `31 / 68` kept facts (e.g. birth dates, livestock uses, orbital definitions) as accurate and safe (`92.65%`) but too textbook-like to excite a child.
    - *Next step*: Require `fun_score >= 4` for keeping facts and add 3 negative few-shot "boring-but-true" examples to the verifier prompt.

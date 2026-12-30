@@ -298,3 +298,190 @@ def test_zero_invisible_pdf_canary_strings_in_repo() -> None:
         content = path.read_text(encoding="utf-8", errors="ignore")
         for token in forbidden:
             assert token not in content, f"Forbidden hidden PDF token '{token}' leaked into {path}"
+
+
+def test_verifier_truncation_batching_missing_retry_and_deterministic_order(tmp_path: Path) -> None:
+    import httpx
+    from src.cache import DiskCache
+    from src.llm_client import LLMClient
+
+    # 1. Verify LLMClient salvages completed verdict objects when Groq output truncates mid-JSON
+    truncated_content = (
+        '{"verdicts": ['
+        '{"index": 0, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 5}, '
+        '{"index": 1, "failed": {"fun": "Dry fact"}, "min_age": 8, "safety_level": "strict", "fun_score": 2}, '
+        '{"index": 2, "failed": {'
+    )
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "length", "message": {"content": truncated_content}}],
+                "usage": {
+                    "prompt_tokens": 500,
+                    "completion_tokens": 1800,
+                    "total_tokens": 2300,
+                    "completion_tokens_details": {"reasoning_tokens": 1620},
+                },
+            },
+        )
+
+    mock_http = httpx.Client(transport=httpx.MockTransport(_mock_handler))
+    llm = LLMClient(
+        Settings(groq_api_key="gsk_test_dummy_key_for_offline_mock", cache_dir=tmp_path),
+        cache=DiskCache(tmp_path, enabled=False),
+        http_client=mock_http,
+    )
+    salvage_ledger: list[CallCostRecord] = []
+    salvaged = llm.complete_json(
+        stage="verify",
+        model="openai/gpt-oss-120b",
+        prompt="Verify candidates",
+        ledger=salvage_ledger,
+        use_cache=False,
+    )
+    mock_http.close()
+    assert len(salvaged["verdicts"]) == 2
+    assert [v["index"] for v in salvaged["verdicts"]] == [0, 1]
+
+    # 2. Verify FactPipeline splits >7 survivors into smaller batches, retries ONLY missing indices,
+    #    marks still-missing candidates with 'verifier_incomplete' (never silently dropped or kept),
+    #    uses temperature=0.0, and produces identical output regardless of generator array order.
+    snippets = [
+        EvidenceSnippet(
+            snippet_id=f"S{i}",
+            source_url="https://en.wikipedia.org/wiki/Moon",
+            source_title="Moon",
+            revision_or_qid="enwiki_rev:901",
+            quote=f"The Moon fact evidence sentence {i} describes craters and lunar rocks.",
+        )
+        for i in range(1, 10)
+    ]
+    moon_sense = ResolvedTopicSense(
+        raw_query="the moon",
+        canonical_title="Moon",
+        wikidata_qid="Q405",
+        entity_kind="general",
+        aliases=["moon", "the moon"],
+        snippets=snippets,
+    )
+    raw_candidates = [
+        {"fact_text": "The Moon has giant craters carved by ancient space rocks.", "citations": ["S1"]},
+        {"fact_text": "The Moon always shows the same rocky face toward Earth.", "citations": ["S2"]},
+        {"fact_text": "The Moon has dusty grey soil called regolith across its surface.", "citations": ["S3"]},
+        {"fact_text": "The Moon causes ocean tides to rise and fall on Earth.", "citations": ["S4"]},
+        {"fact_text": "The Moon has dark volcanic plains that people once called seas.", "citations": ["S5"]},
+        {"fact_text": "The Moon has no air, so footprints stay unchanged for ages.", "citations": ["S6"]},
+        {"fact_text": "The Moon shines brightly by reflecting sunlight toward Earth.", "citations": ["S7"]},
+        {"fact_text": "The Moon has weaker gravity than Earth so astronauts bounce high.", "citations": ["S8"]},
+        {"fact_text": "The Moon experiences freezing nights and scorching sunny days.", "citations": ["S9"]},
+    ]
+
+    class TruncatingBatchMockLLM:
+        def __init__(self, gen_cands: list[dict[str, Any]]) -> None:
+            self.gen_cands = gen_cands
+            self.calls: list[dict[str, Any]] = []
+            self.verify_call_num = 0
+
+        def complete_json(
+            self,
+            *,
+            stage: str,
+            model: str,
+            prompt: str,
+            ledger: list[CallCostRecord],
+            temperature: float = 0.0,
+            max_output_tokens: int = 2200,
+            **_: Any,
+        ) -> dict[str, Any]:
+            self.calls.append(
+                {
+                    "stage": stage,
+                    "prompt": prompt,
+                    "temperature": temperature,
+                    "max_output_tokens": max_output_tokens,
+                }
+            )
+            ledger.append(
+                CallCostRecord(
+                    stage=stage,  # type: ignore[arg-type]
+                    provider="groq",
+                    model=model,
+                    prompt_tokens=500,
+                    completion_tokens=300,
+                    reasoning_tokens=100,
+                    total_tokens=800,
+                    latency_ms=100.0,
+                    paid_cost_usd=0.0003,
+                    succeeded=True,
+                )
+            )
+            if stage == "generate":
+                return {"candidates": list(self.gen_cands)}
+
+            self.verify_call_num += 1
+            if self.verify_call_num == 1:
+                # Batch 1 (7 items: indices 0..6) truncates after index 3 -> missing 4, 5, 6
+                return {
+                    "verdicts": [
+                        {"index": i, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 5 - (i % 2)}
+                        for i in range(4)
+                    ]
+                }
+            if self.verify_call_num == 2:
+                # Targeted retry for Batch 1's 3 missing candidates (indices 0, 1, 2) -> all 3 recovered!
+                return {
+                    "verdicts": [
+                        {"index": i, "failed": {}, "min_age": 8, "safety_level": "strict", "fun_score": 4}
+                        for i in range(3)
+                    ]
+                }
+            if self.verify_call_num == 3:
+                # Batch 2 (remaining 2 items: indices 0, 1) truncates after index 0 -> missing index 1
+                return {
+                    "verdicts": [
+                        {"index": 0, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 5}
+                    ]
+                }
+            # Call 4: Retry for Batch 2's missing candidate ALSO returns empty verdicts -> must reject w/ verifier_incomplete!
+            return {"verdicts": []}
+
+    mock_a = TruncatingBatchMockLLM(raw_candidates)
+    pipe_a = FactPipeline(
+        settings=Settings(cache_dir=tmp_path),
+        llm_client=mock_a,  # type: ignore[arg-type]
+        retriever=FakeOfflineRetriever({"the moon": [moon_sense]}),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    res_a = pipe_a.run_topic("the moon", dedupe_scope="batch_only", use_llm_cache=False)
+
+    # All calls used temperature=0.0 and raised verifier max_output_tokens (>1800)
+    assert all(c["temperature"] == 0.0 for c in mock_a.calls)
+    verify_calls = [c for c in mock_a.calls if c["stage"] == "verify"]
+    assert len(verify_calls) == 4  # Batch 1 + Retry 1 + Batch 2 + Retry 2
+    assert all(c["max_output_tokens"] >= 2800 for c in verify_calls)
+
+    # Retry 1 prompt re-asked ONLY for missing S5, S6, S7 facts, NOT already-verified S1..S4
+    retry_1_prompt = verify_calls[1]["prompt"]
+    assert "ancient space rocks" not in retry_1_prompt
+    assert "dark volcanic plains" in retry_1_prompt
+
+    # 8 facts kept (4 from Batch 1 + 3 recovered on Retry 1 + 1 from Batch 2), 1 rejected with verifier_incomplete
+    assert len(res_a.kept_facts) == 8
+    assert len(res_a.rejected_candidates) == 1
+    rej_only = res_a.rejected_candidates[0]
+    assert "freezing nights" in rej_only.fact_text
+    assert any("verifier_incomplete" in r for r in rej_only.rejection_reasons)
+
+    # Shuffling generator output order produces the exact same ranked kept facts & rejected candidate
+    mock_b = TruncatingBatchMockLLM(list(reversed(raw_candidates)))
+    pipe_b = FactPipeline(
+        settings=Settings(cache_dir=tmp_path),
+        llm_client=mock_b,  # type: ignore[arg-type]
+        retriever=FakeOfflineRetriever({"the moon": [moon_sense]}),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    res_b = pipe_b.run_topic("the moon", dedupe_scope="batch_only", use_llm_cache=False)
+    assert [f.fact_text for f in res_b.kept_facts] == [f.fact_text for f in res_a.kept_facts]
+    assert [r.fact_text for r in res_b.rejected_candidates] == [r.fact_text for r in res_a.rejected_candidates]

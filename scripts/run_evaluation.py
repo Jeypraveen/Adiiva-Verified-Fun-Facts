@@ -13,6 +13,7 @@ Strictly adheres to assignment rules and project honesty guidelines:
 
 from __future__ import annotations
 
+import argparse
 from collections import Counter
 import json
 from typing import Any
@@ -266,77 +267,246 @@ def compute_cost_breakdown(settings: Settings, records: list[FactCandidateRecord
     }
 
 
+def _compute_pair_overlap(texts_a: list[str], texts_b: list[str]) -> dict[str, float]:
+    """Compute directional (A->B) and symmetric semantic overlap at cosine >= 0.78."""
+    if not texts_a and not texts_b:
+        return {
+            "a_to_b_overlap_cos_0_78": 1.0,
+            "b_to_a_overlap_cos_0_78": 1.0,
+            "symmetric_overlap_cos_0_78": 1.0,
+            "mean_best_pair_cosine": 1.0,
+        }
+    if not texts_a or not texts_b:
+        return {
+            "a_to_b_overlap_cos_0_78": 0.0,
+            "b_to_a_overlap_cos_0_78": 0.0,
+            "symmetric_overlap_cos_0_78": 0.0,
+            "mean_best_pair_cosine": 0.0,
+        }
+
+    va = LazyEmbedder.embed(texts_a)
+    vb = LazyEmbedder.embed(texts_b)
+    matched_a = 0
+    best_a: list[float] = []
+    for vec_a in va:
+        best = max(cosine_sim(vec_a, vec_b) for vec_b in vb)
+        best_a.append(best)
+        if best >= 0.78:
+            matched_a += 1
+
+    matched_b = 0
+    for vec_b in vb:
+        best = max(cosine_sim(vec_b, vec_a) for vec_a in va)
+        if best >= 0.78:
+            matched_b += 1
+
+    return {
+        "a_to_b_overlap_cos_0_78": round(matched_a / len(texts_a), 4),
+        "b_to_a_overlap_cos_0_78": round(matched_b / len(texts_b), 4),
+        "symmetric_overlap_cos_0_78": round((matched_a + matched_b) / (len(texts_a) + len(texts_b)), 4),
+        "mean_best_pair_cosine": round(sum(best_a) / len(best_a), 4),
+    }
+
+
 def measure_uncached_rerun_comparability(
     settings: Settings,
     baseline_records: list[FactCandidateRecord],
 ) -> dict[str, Any]:
-    """Run 3 topics live WITHOUT LLM disk cache (dedupe_scope='batch_only') to measure real rerun stability."""
-    rerun_topics = ["octopus", "the moon", "Godzilla"]
-    # Disable disk write-back during uncached test so Phase B's primary cache stays untouched
+    """Run two fresh uncached passes (Run A vs Run B) across 3 topics, plus secondary comparison vs ten_topics.jsonl."""
+    rerun_topics = ["Godzilla", "octopus", "the moon"]
+    # Disable disk write-back so both Run A and Run B hit Groq live and Phase B's cache stays intact
     uncached_llm = LLMClient(settings, cache=DiskCache(settings.cache_dir, enabled=False))
     pipeline = FactPipeline(settings=settings, llm_client=uncached_llm)
 
     topic_reports: list[dict[str, Any]] = []
+    vs_baseline_reports: list[dict[str, Any]] = []
     tokens_spent = 0
+    reasoning_tokens_spent = 0
+    total_cost_usd = 0.0
+    total_kept = 0
+    gen_calls = 0
+    ver_calls = 0
+    verifier_incomplete_count = 0
 
     try:
         for topic in rerun_topics:
-            run1_texts = [
+            old_texts = [
                 r.fact_text for r in baseline_records if r.topic_query == topic and r.decision == "kept"
             ]
-            res2 = pipeline.run_topic(
+            print(f"  Running live uncached Pass A for '{topic}'...")
+            res_a = pipeline.run_topic(
                 topic,
-                catalogue_existing_facts=run1_texts,
+                catalogue_existing_facts=old_texts,
                 dedupe_scope="batch_only",
                 use_llm_cache=False,
             )
-            tokens_spent += res2.total_prompt_tokens + res2.total_completion_tokens
-            run2_texts = [r.fact_text for r in res2.kept_facts]
+            print(f"    Pass A: kept={len(res_a.kept_facts)}, rejected={len(res_a.rejected_candidates)}, calls={len(res_a.call_ledger)}")
 
-            if run1_texts and run2_texts:
-                v1 = LazyEmbedder.embed(run1_texts)
-                v2 = LazyEmbedder.embed(run2_texts)
-                matched_1_to_2 = 0
-                best_sims: list[float] = []
-                for vec_a in v1:
-                    best = max(cosine_sim(vec_a, vec_b) for vec_b in v2)
-                    best_sims.append(best)
-                    if best >= 0.78:
-                        matched_1_to_2 += 1
-                overlap_rate = round(matched_1_to_2 / len(run1_texts), 4)
-                mean_best_cos = round(sum(best_sims) / len(best_sims), 4)
-            else:
-                overlap_rate = 1.0 if (not run1_texts and not run2_texts) else 0.0
-                mean_best_cos = 0.0
+            print(f"  Running live uncached Pass B for '{topic}'...")
+            res_b = pipeline.run_topic(
+                topic,
+                catalogue_existing_facts=old_texts,
+                dedupe_scope="batch_only",
+                use_llm_cache=False,
+            )
+            print(f"    Pass B: kept={len(res_b.kept_facts)}, rejected={len(res_b.rejected_candidates)}, calls={len(res_b.call_ledger)}")
+
+            for res in (res_a, res_b):
+                tokens_spent += res.total_prompt_tokens + res.total_completion_tokens
+                reasoning_tokens_spent += res.total_reasoning_tokens
+                total_cost_usd += res.total_cost_usd
+                total_kept += len(res.kept_facts)
+                for call in res.call_ledger:
+                    if call.stage == "generate":
+                        gen_calls += 1
+                    elif call.stage == "verify":
+                        ver_calls += 1
+                for rej in res.rejected_candidates:
+                    if any("verifier_incomplete" in reason for reason in rej.rejection_reasons):
+                        verifier_incomplete_count += 1
+
+            texts_a = [r.fact_text for r in res_a.kept_facts]
+            texts_b = [r.fact_text for r in res_b.kept_facts]
+            ab_ov = _compute_pair_overlap(texts_a, texts_b)
+            old_a_ov = _compute_pair_overlap(old_texts, texts_a)
+            old_b_ov = _compute_pair_overlap(old_texts, texts_b)
+
+            rej_a_counts = Counter()
+            for r in res_a.rejected_candidates:
+                for k in ("true", "safe", "fun", "fits_the_age", "clear_on_its_own", "neutral", "new"):
+                    if not getattr(r.checks, k).passed:
+                        rej_a_counts[k] += 1
+            rej_b_counts = Counter()
+            for r in res_b.rejected_candidates:
+                for k in ("true", "safe", "fun", "fits_the_age", "clear_on_its_own", "neutral", "new"):
+                    if not getattr(r.checks, k).passed:
+                        rej_b_counts[k] += 1
+
+            print(
+                f"    '{topic}' Run A vs Run B overlap: A->B={ab_ov['a_to_b_overlap_cos_0_78']} "
+                f"| sym={ab_ov['symmetric_overlap_cos_0_78']} | mean_cos={ab_ov['mean_best_pair_cosine']} "
+                f"| rejA={dict(rej_a_counts)} rejB={dict(rej_b_counts)}"
+            )
+            print(
+                f"    '{topic}' vs old ten_topics.jsonl ({len(old_texts)} kept): "
+                f"old->A={old_a_ov['a_to_b_overlap_cos_0_78']}, old->B={old_b_ov['a_to_b_overlap_cos_0_78']}"
+            )
 
             topic_reports.append(
                 {
                     "topic": topic,
-                    "run1_kept_count": len(run1_texts),
-                    "run2_uncached_kept_count": len(run2_texts),
-                    "kept_count_abs_diff": abs(len(run1_texts) - len(run2_texts)),
-                    "semantic_fact_overlap_rate_cos_0_78": overlap_rate,
-                    "mean_best_pair_cosine": mean_best_cos,
+                    "run_a_kept_count": len(texts_a),
+                    "run_b_kept_count": len(texts_b),
+                    "kept_count_abs_diff": abs(len(texts_a) - len(texts_b)),
+                    "run_a_rejected_count": len(res_a.rejected_candidates),
+                    "run_b_rejected_count": len(res_b.rejected_candidates),
+                    "run_a_rejection_breakdown": dict(rej_a_counts),
+                    "run_b_rejection_breakdown": dict(rej_b_counts),
+                    "semantic_fact_overlap_rate_cos_0_78": ab_ov["a_to_b_overlap_cos_0_78"],
+                    "b_to_a_semantic_overlap_rate_cos_0_78": ab_ov["b_to_a_overlap_cos_0_78"],
+                    "symmetric_semantic_overlap_rate_cos_0_78": ab_ov["symmetric_overlap_cos_0_78"],
+                    "mean_best_pair_cosine": ab_ov["mean_best_pair_cosine"],
+                }
+            )
+            vs_baseline_reports.append(
+                {
+                    "topic": topic,
+                    "old_ten_topics_kept_count": len(old_texts),
+                    "run_a_kept_count": len(texts_a),
+                    "run_b_kept_count": len(texts_b),
+                    "old_to_run_a_overlap_cos_0_78": old_a_ov["a_to_b_overlap_cos_0_78"],
+                    "old_to_run_b_overlap_cos_0_78": old_b_ov["a_to_b_overlap_cos_0_78"],
+                    "symmetric_old_vs_run_a_cos_0_78": old_a_ov["symmetric_overlap_cos_0_78"],
+                    "symmetric_old_vs_run_b_cos_0_78": old_b_ov["symmetric_overlap_cos_0_78"],
                 }
             )
     finally:
         uncached_llm.close()
 
-    mean_overlap = round(
+    mean_ab_directional = round(
         sum(t["semantic_fact_overlap_rate_cos_0_78"] for t in topic_reports) / len(topic_reports), 4
     )
+    mean_ab_symmetric = round(
+        sum(t["symmetric_semantic_overlap_rate_cos_0_78"] for t in topic_reports) / len(topic_reports), 4
+    )
+    mean_old_to_a = round(
+        sum(t["old_to_run_a_overlap_cos_0_78"] for t in vs_baseline_reports) / len(vs_baseline_reports), 4
+    )
+    mean_old_to_b = round(
+        sum(t["old_to_run_b_overlap_cos_0_78"] for t in vs_baseline_reports) / len(vs_baseline_reports), 4
+    )
+
+    old_3_recs = [r for r in baseline_records if r.topic_query in rerun_topics]
+    old_3_kept = sum(1 for r in old_3_recs if r.decision == "kept")
+    old_3_cost = sum(r.direct_cost_usd for r in old_3_recs)
+    old_3_per_1k = round((old_3_cost / max(1, old_3_kept)) * 1000.0, 4)
+    new_per_1k = round((total_cost_usd / max(1, total_kept)) * 1000.0, 4)
+
     return {
-        "mode": "Live uncached rerun (use_llm_cache=False, dedupe_scope='batch_only')",
+        "mode": "Two fresh live uncached passes (Run A vs Run B, temperature=0.0, verifier_batch_size=7, max_output_tokens=3200, dedupe_scope='batch_only')",
         "topics_tested": rerun_topics,
         "live_tokens_spent": tokens_spent,
-        "mean_semantic_overlap_rate": mean_overlap,
+        "live_reasoning_tokens_spent": reasoning_tokens_spent,
+        "live_api_calls": {"gpt_oss_20b_generate": gen_calls, "gpt_oss_120b_verify": ver_calls, "total": gen_calls + ver_calls},
+        "verifier_incomplete_rejections_count": verifier_incomplete_count,
+        "total_kept_across_6_runs": total_kept,
+        "total_paid_equivalent_cost_usd": round(total_cost_usd, 6),
+        "measured_cost_per_1000_kept_usd_fix1_reruns": new_per_1k,
+        "pre_fix1_same_3_topics_cost_per_1000_kept_usd": old_3_per_1k,
+        "cost_delta_per_1000_kept_usd_same_3_topics": round(new_per_1k - old_3_per_1k, 4),
+        "stays_under_0_50_usd_cap": new_per_1k <= 0.50,
+        "mean_semantic_overlap_rate": mean_ab_directional,
+        "mean_symmetric_semantic_overlap_rate": mean_ab_symmetric,
         "per_topic": topic_reports,
+        "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
+            "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
+            "mean_old_to_run_a_overlap_cos_0_78": mean_old_to_a,
+            "mean_old_to_run_b_overlap_cos_0_78": mean_old_to_b,
+            "per_topic": vs_baseline_reports,
+        },
     }
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run Deliverable #6 measured evaluation suite.")
+    parser.add_argument(
+        "--rerun-only",
+        action="store_true",
+        help="Re-measure only live uncached Run A vs Run B comparability without re-calling the external Gemini judge.",
+    )
+    args = parser.parse_args()
+
     settings = Settings.from_env()
     records = load_sample_records()
+    out_dir = PROJECT_ROOT / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "evaluation_results.json"
+
+    if args.rerun_only and out_path.exists():
+        payload = json.loads(out_path.read_text(encoding="utf-8"))
+        print("=== MEASURING LIVE UNCACHED RERUN COMPARABILITY (RUN A vs RUN B, 3 TOPICS) ===")
+        rerun_eval = measure_uncached_rerun_comparability(settings, records)
+        payload["uncached_rerun_comparability"] = rerun_eval
+        payload["cost_analysis"]["fix1_chunked_verifier_rerun_cost_per_1000_kept_usd"] = rerun_eval[
+            "measured_cost_per_1000_kept_usd_fix1_reruns"
+        ]
+        payload["cost_analysis"]["fix1_same_3_topics_cost_delta_per_1000_kept_usd"] = rerun_eval[
+            "cost_delta_per_1000_kept_usd_same_3_topics"
+        ]
+        out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(
+            f"\nUpdated {out_path}:\n"
+            f"  Main Run A vs Run B mean overlap (A->B): {rerun_eval['mean_semantic_overlap_rate']} "
+            f"(symmetric: {rerun_eval['mean_symmetric_semantic_overlap_rate']})\n"
+            f"  Secondary vs old ten_topics.jsonl: old->A={rerun_eval['secondary_comparison_vs_pre_fix1_ten_topics_jsonl']['mean_old_to_run_a_overlap_cos_0_78']}, "
+            f"old->B={rerun_eval['secondary_comparison_vs_pre_fix1_ten_topics_jsonl']['mean_old_to_run_b_overlap_cos_0_78']}\n"
+            f"  Fix-1 cost/1K kept facts: ${rerun_eval['measured_cost_per_1000_kept_usd_fix1_reruns']} "
+            f"(old same-3-topics: ${rerun_eval['pre_fix1_same_3_topics_cost_per_1000_kept_usd']}, "
+            f"delta: ${rerun_eval['cost_delta_per_1000_kept_usd_same_3_topics']:+.4f}, <= $0.50: {rerun_eval['stays_under_0_50_usd_cap']})\n"
+            f"  verifier_incomplete rejections: {rerun_eval['verifier_incomplete_rejections_count']}"
+        )
+        return 0
+
     cache = DiskCache(settings.cache_dir, enabled=True)
     retriever = EvidenceRetriever(cache=cache)
     llm = LLMClient(settings, cache=cache)
@@ -372,9 +542,6 @@ def main() -> int:
                 if not getattr(r.checks, k).passed:
                     rej_reasons[k] += 1
 
-    out_dir = PROJECT_ROOT / "results"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "evaluation_results.json"
     payload = {
         "precision_and_recall_judge_agreement": pr_eval,
         "cost_analysis": cost_eval,
