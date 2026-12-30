@@ -399,10 +399,22 @@ def test_reviewer_key_permissions_cached_generate_rate_limits_and_llm_free_fetch
 
     try:
         with TestClient(app) as client:
-            # 1. GET /fetch stays completely unauthenticated and NEVER calls the pipeline
-            r_fetch = client.get("/fetch", params={"topic": "octopus", "reader_id": "pub_reader", "limit": 2})
-            assert r_fetch.status_code == 200 and r_fetch.json()["hit"] is True
-            assert spy.called_topics == []
+            # 1. GET /fetch and GET /healthz stay completely unauthenticated, tiny, and NEVER call the pipeline or load fastembed
+            from src.checks import LazyEmbedder
+
+            prev_embed_model = LazyEmbedder._model
+            LazyEmbedder._model = None
+            try:
+                r_hz = client.get("/healthz")
+                assert r_hz.status_code == 200 and r_hz.json()["status"] == "ok"
+                assert len(r_hz.content) < 250
+
+                r_fetch = client.get("/fetch", params={"topic": "octopus", "reader_id": "pub_reader", "limit": 2})
+                assert r_fetch.status_code == 200 and r_fetch.json()["hit"] is True
+                assert spy.called_topics == []
+                assert LazyEmbedder._model is None, "fastembed must NEVER load on /healthz or /fetch!"
+            finally:
+                LazyEmbedder._model = prev_embed_model
 
             sample_fact_id = r_fetch.json()["facts"][0]["fact_id"]
 

@@ -1,0 +1,32 @@
+# Render Free Web Service Blueprint (co-located in Virginia us-east with Turso Cloud SQLite).
+# All 6 secrets use `sync: false` so values are entered exclusively in Render's Environment UI
+# and NEVER stored in git.
+
+services:
+  - type: web
+    name: adiiva-verified-fun-facts
+    runtime: python
+    plan: free
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.api:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: REVIEWER_MAX_GENERATES_PER_HOUR
+        value: "3"
+      - key: REVIEWER_MAX_GENERATES_PER_DAY
+        value: "10"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: REVIEWER_API_KEY
+        sync: false

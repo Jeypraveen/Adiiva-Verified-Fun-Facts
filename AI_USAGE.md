@@ -25,4 +25,7 @@ Per the assignment rules (*"AI coding assistants are fine. Tell us where you use
 5. **Documentation, Design Note & Demo Script (Phase E)**:
    - Assisted with drafting `docs/design_note.md` ($\le 4$ pages, including the Parts 1 & 2 Mermaid architecture diagram, 50M-fact scale cost projection with and without Batch, trade-offs, and the 1-line invisible-text disclosure), `docs/evaluation_and_benchmark.md`, `docs/demo_script.md`, and `README.md` (with full stack, model, provider, and AI assistant disclosure).
 
-*(Updated upon completion of Phase F deployment.)*
+6. **Post-Evaluation Hardening & Render Free Deployment Prep (Fixes 1–3 / Phase F)**:
+   - **Fix 1**: Assisted with reproducing mid-stream verifier JSON truncation offline and implementing `verifier_batch_size=7`, `max_output_tokens=3200`, partial-verdict JSON salvage, targeted missing-candidate retries, explicit `verifier_incomplete` fail-closed rejections, `temperature=0.0`, and canonical pre-verification candidate ordering (`97.44%` symmetric live uncached `Run A` vs `Run B` overlap).
+   - **Fix 2**: Added a separate `REVIEWER_API_KEY` accepted strictly on `POST /generate` (keeping recall/ingest `ADMIN_API_KEY`-only), 0-LLM immediate responses on cached/catalogued topics, `80`-char topic cap, and configurable per-key hourly (`3/h`) / daily (`10/d`) limits with UTC reset timestamps on `429`.
+   - **Fix 3**: Authored `render.yaml` (`virginia` / `us-east`, Python `3.12.8`, `--workers 1`, `/healthz` healthcheck, `sync: false` secrets), keep-warm documentation (`cron-job.org`), and honest free-tier sleep/restart disclosures.

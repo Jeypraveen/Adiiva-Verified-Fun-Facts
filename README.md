@@ -12,6 +12,40 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 ---
 
+## Deployed API & How Reviewers Use It
+
+- **Deployed Base URL**: `<RENDER_URL>` *(OpenAPI interactive docs: `<RENDER_URL>/docs`)*
+- **Public Read & Health Endpoints (No API Key, Zero LLM Calls)**:
+  - `GET <RENDER_URL>/healthz` — Tiny public health and active-catalogue summary (`status`, `backend`, `topics`, `active_facts`).
+  - `GET <RENDER_URL>/fetch?topic=octopus&reader_id=reviewer_1&age_band=9-12&strictness=standard&limit=3` — Serves ranked unseen facts from in-RAM L1 cache + Turso (`fastembed` and LLMs are never loaded on `/fetch`).
+  - `GET <RENDER_URL>/facts/<FACT_ID>/audit` and `GET <RENDER_URL>/audit/candidates?limit=20` — Inspect retrieved Wikipedia/Wikidata evidence quotes, all 7 check verdicts, failure reasons, cost, and recall history.
+- **Reviewer Generation Endpoint (`POST <RENDER_URL>/generate`)**:
+  - Pass the reviewer key (provided in the submission email) in the `X-Reviewer-Key` header (`topic` max 80 chars).
+  - **Cached / already-catalogued topics return immediately** (`"cached_result": true`, `0` LLM calls, `0` quota spent).
+  - **Reviewer-key rate limit** (protecting shared Groq free-tier quotas): **`3` new uncached topic generations per hour** and **`10` per day** per key (plus a `5/minute` burst guard). Exceeding a limit returns HTTP `429` with `Retry-After` and the exact UTC reset timestamp.
+  - Note: `REVIEWER_API_KEY` is accepted **only** on `POST /generate`; `POST /facts/{id}/recall` and `POST /catalogue/ingest` remain strictly restricted to `ADMIN_API_KEY` (`X-Admin-Key`).
+
+### Deployment Values Checklist (Names Only — Render Environment Settings Only)
+Configure these six secret keys exclusively inside **Render $\rightarrow$ Service $\rightarrow$ Environment** (never in git):
+1. `GROQ_API_KEY`
+2. `GEMINI_API_KEY`
+3. `TURSO_DATABASE_URL`
+4. `TURSO_AUTH_TOKEN`
+5. `ADMIN_API_KEY` *(newly generated strong random secret for admin-only recall/ingest)*
+6. `REVIEWER_API_KEY` *(separate random secret shared with reviewers for `POST /generate`)*
+
+### Keep-Warm Ping (`cron-job.org`) & Free-Tier Sleep/Restart Disclosure
+**Honest Free-Tier Disclosure**: The deployed service runs on **Render Free** (`512 MB` RAM, `750` free workspace hours/month) backed by **Turso Free** (`aws-us-east-1`). Render Free instances automatically spin down after **15 minutes of zero inbound traffic**, causing the next visitor to wait **~50–60 seconds** while the container wakes up. Even with an external keep-warm ping, Render classifies Free web services as non-production and may occasionally restart or rebalance the container; all facts, recall tombstones, audit records, and per-reader seen history remain durable in Turso across any restart.
+
+To keep `<RENDER_URL>` warm (`744h <= 750h/month` for a single free service):
+1. Sign in at `https://cron-job.org` and click **Create Cronjob**.
+2. Set **Title** to `ADIIVA Fun Facts Keep-Warm` and **URL** to `<RENDER_URL>/healthz` (Method: **`GET`**, no authentication headers, timeout `30s`).
+3. Set **Execution schedule** to **Every `10` minutes** (`*/10 * * * *`).
+4. Under **Notifications**, enable **"Execution of the cronjob fails"** and **"Cronjob will be disabled because of too many failures"** (plus optional recovery alerts) so email alerts fire if `/healthz` ever fails.
+5. Click **Create** and run **Test Run** (`200 OK`).
+
+---
+
 ## Repository Map
 - [docs/requirements.md](file:///c:/PRO-CERT/Adiiva/docs/requirements.md) — Visible specification source of truth.
 - [docs/design_note.md](file:///c:/PRO-CERT/Adiiva/docs/design_note.md) — $\le 4$-page Design Note (Parts 1 & 2 diagram, design rationale, 50M-fact scale architecture & monthly cost with/without Batch, trade-offs).
@@ -133,8 +167,8 @@ Per the assignment rules (*"Any language, framework, database, model or provider
 
 ## Current Limitations Summary
 See Section 3 of [docs/evaluation_and_benchmark.md](file:///c:/PRO-CERT/Adiiva/docs/evaluation_and_benchmark.md) for full details:
-1. Uncached `gpt-oss-120b` reasoning spikes on large (>10 candidate) batches can hit `max_output_tokens=1800` and fail closed.
+1. Residual GPU/MoE floating-point routing variance in `gpt-oss-120b` at `temperature=0.0` can still flip an occasional borderline check (`97.44%` symmetric `Run A` vs `Run B` overlap after Fix 1's `verifier_batch_size=7` + missing-verdict retry).
 2. `fun_score >= 3` admits accurate/safe encyclopedic facts (`fun_score=3`) that a stricter `>= 4` threshold would filter out.
 3. Deterministic religious/fiction regexes occasionally over-reject purely physical or art-history facts about deities/fictional icons.
 4. High-cosine facts sharing both subject and count (e.g., two different awards both won `"eight"` times) can trigger false semantic-duplicate refusal.
-5. Wikidata child items (`"bull"` under `"Cattle"`) are not auto-traversed yet, and Render's free web container spins down after 15 minutes of complete idle traffic (`~50–60s` cold wake, though all data persists in Turso).
+5. Wikidata child items (`"bull"` under `"Cattle"`) are not auto-traversed yet, and Render's Free web container sleeps after 15 idle minutes (`~50–60s` cold wake if the 10-minute `/healthz` ping pauses) and remains subject to occasional non-production container restarts (while state persists in Turso).
