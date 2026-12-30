@@ -378,20 +378,102 @@ def check_neutral_rules(fact_text: str, entity_kind: EntityKind) -> CheckVerdict
     return CheckVerdict(passed=True)
 
 
+def _split_snippet_sentences_for_matching(quote: str) -> list[str]:
+    stripped = re.sub(r"^\[[^\]]+\]\s*", "", (quote or "").strip())
+    if not stripped:
+        return []
+    protected = stripped
+    for abbr in ("Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "St.", "Mt.", "U.S.", "U.K.", "e.g.", "i.e.", "vs.", "ca.", "No."):
+        protected = protected.replace(abbr, abbr.replace(".", "∯"))
+    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'“])", protected)
+    return [p.replace("∯", ".").strip() for p in parts if p.strip()]
+
+
+def _check_best_sentence_hedge_preservation(
+    fact_text: str,
+    cited_quotes: list[str],
+) -> CheckVerdict:
+    """Find the cited sentence best matching `fact_text`; reject if it drops 'prefer', 'may', or 'might'."""
+    candidate_sents: list[str] = []
+    for q in cited_quotes:
+        candidate_sents.extend(_split_snippet_sentences_for_matching(q))
+    if not candidate_sents:
+        return CheckVerdict(passed=True)
+
+    fact_tokens = content_lemmas(fact_text) | extract_normalized_numbers(fact_text)
+    if not fact_tokens:
+        return CheckVerdict(passed=True)
+
+    best_sent = ""
+    best_score = (0, 0.0)
+    for sent in candidate_sents:
+        s_tokens = content_lemmas(sent) | extract_normalized_numbers(sent)
+        if not s_tokens:
+            continue
+        inter = len(fact_tokens & s_tokens)
+        jacc = inter / max(1, len(fact_tokens | s_tokens))
+        score = (inter, jacc)
+        if score > best_score:
+            best_score = score
+            best_sent = sent
+
+    if best_score[0] < 2 or not best_sent:
+        return CheckVerdict(passed=True)
+
+    # 1. Preference hedge ("prefer" / "prefers" / "preferred")
+    m_pref = re.search(r"\b(prefers?|preferred|preferring|preference)\b", best_sent, re.IGNORECASE)
+    if m_pref:
+        tail_tokens = content_lemmas(best_sent[m_pref.end() :]) | extract_normalized_numbers(best_sent[m_pref.end() :])
+        if not tail_tokens or (fact_tokens & tail_tokens):
+            has_pref_in_fact = bool(
+                re.search(
+                    r"\b(prefers?|preferred|preferring|preference|favou?rites?|rather\s+than|like\s+best|choose\s+to)\b",
+                    fact_text,
+                    re.IGNORECASE,
+                )
+            )
+            if not has_pref_in_fact:
+                return CheckVerdict(
+                    passed=False,
+                    reason=f"Drops preference hedge ('{m_pref.group(0).lower()}') from cited evidence sentence.",
+                )
+
+    # 2. Epistemic possibility hedges ("may" [lowercase modal, never calendar 'May'] / "might")
+    m_mod = re.search(r"\bmay\b", best_sent) or re.search(r"\bmight\b", best_sent, re.IGNORECASE)
+    if m_mod:
+        tail_tokens = content_lemmas(best_sent[m_mod.end() :]) | extract_normalized_numbers(best_sent[m_mod.end() :])
+        if not tail_tokens or (fact_tokens & tail_tokens):
+            has_mod_in_fact = bool(
+                re.search(
+                    r"\b(may|might|can|could|possibly|potential(?:ly)?|sometimes|perhaps|likely)\b",
+                    fact_text,
+                    re.IGNORECASE,
+                )
+            )
+            if not has_mod_in_fact:
+                return CheckVerdict(
+                    passed=False,
+                    reason=f"Drops epistemic hedge ('{m_mod.group(0).lower()}') from cited evidence sentence.",
+                )
+
+    return CheckVerdict(passed=True)
+
+
 def check_true_citation_rules(
     *,
     fact_text: str,
     cited_ids: list[str],
     snippet_map: dict[str, EvidenceSnippet],
 ) -> CheckVerdict:
-    """Verify citations exist, cited numbers match evidence, and explicit refutations fail."""
+    """Verify citations exist, cited numbers match evidence, hedges are preserved, and refutations fail."""
     if not cited_ids:
         return CheckVerdict(passed=False, reason="No supporting evidence snippet cited.")
     missing = [cid for cid in cited_ids if cid not in snippet_map]
     if missing:
         return CheckVerdict(passed=False, reason=f"Cited unknown evidence snippet ID(s): {missing}.")
 
-    combined_evidence = " ".join(snippet_map[cid].quote for cid in cited_ids)
+    cited_quotes = [snippet_map[cid].quote for cid in cited_ids]
+    combined_evidence = " ".join(cited_quotes)
     fact_nums = extract_normalized_numbers(fact_text)
     if fact_nums:
         ev_nums = extract_normalized_numbers(combined_evidence)
@@ -404,6 +486,10 @@ def check_true_citation_rules(
                 passed=False,
                 reason=f"Number(s) {sorted(unmatched)} in candidate do not appear in cited evidence.",
             )
+
+    hedge_verdict = _check_best_sentence_hedge_preservation(fact_text, cited_quotes)
+    if not hedge_verdict.passed:
+        return hedge_verdict
 
     # Catch classic myth pattern where evidence mentions the myth only to refute it
     ev_low = combined_evidence.lower()

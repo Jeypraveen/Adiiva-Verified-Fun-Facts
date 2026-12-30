@@ -92,8 +92,20 @@ SKIP_SECTION_TITLES = frozenset(
         "discography",
         "filmography",
         "awards and nominations",
+        "honours",
+        "honors",
+        "career statistics",
         "explanatory notes",
     }
+)
+
+# Low-priority list, statistics, regulation-by-country, and administrative sections (sampled sparingly)
+LOW_PRIORITY_SECTION_RE = re.compile(
+    r"\b(statistics|honou?rs|awards|accolades|list\s+of|regulations?|laws?|legislation|"
+    r"by\s+country|legal\s+status|sales|economy|wealth|sponsorships?|business|tax|"
+    r"controvers(?:y|ies)|classifications?|taxonomy|phylogeny|competitions|clubs)\b"
+    r"|^\d{4}[–\-]\d{4}\b",
+    re.IGNORECASE,
 )
 
 # Cross-mythology planet aliases that Wikidata attaches to astronomical bodies (e.g. Greek "Hermes" on planet Mercury)
@@ -135,83 +147,152 @@ def _split_block_sentences(block_text: str) -> list[str]:
     return out
 
 
-def _parse_wiki_sections(extract: str) -> list[tuple[str, list[str]]]:
-    """Parse an `exsectionformat=wiki` plain-text extract into `(section_title, sentences)` blocks."""
+def _parse_wiki_sections(extract: str) -> list[tuple[str, str, list[tuple[str, str]]]]:
+    """Parse an `exsectionformat=wiki` extract into `(h2_group, full_heading, [(prev_sent, focal_sent), ...])`."""
     if not extract:
         return []
     heading_re = re.compile(r"^(={2,4})\s*(.+?)\s*\1\s*$", re.MULTILINE)
-    sections: list[tuple[str, list[str]]] = []
+    sections: list[tuple[str, str, list[tuple[str, str]]]] = []
     last_pos = 0
-    current_title = "Lead"
+    current_h2 = "Lead"
+    current_full = "Lead"
     skip_until_level: int | None = None
+
+    def _flush_block(raw_block: str, h2_name: str, full_name: str) -> None:
+        sents = _split_block_sentences(raw_block)
+        if not sents:
+            return
+        pairs: list[tuple[str, str]] = []
+        for idx, focal in enumerate(sents):
+            prev = sents[idx - 1] if idx > 0 else ""
+            pairs.append((prev, focal))
+        sections.append((h2_name, full_name, pairs))
 
     for match in heading_re.finditer(extract):
         block = extract[last_pos : match.start()]
         if skip_until_level is None:
-            sents = _split_block_sentences(block)
-            if sents:
-                sections.append((current_title, sents))
+            _flush_block(block, current_h2, current_full)
 
         level = len(match.group(1))
-        next_title = match.group(2).strip()
+        next_title = sanitize_untrusted_text(match.group(2).strip())
         low_title = next_title.lower()
+
         if skip_until_level is not None:
             if level <= skip_until_level:
                 skip_until_level = level if low_title in SKIP_SECTION_TITLES else None
         elif low_title in SKIP_SECTION_TITLES:
             skip_until_level = level
 
-        current_title = next_title
+        if level == 2:
+            current_h2 = next_title
+            current_full = next_title
+        else:
+            current_full = f"{current_h2} > {next_title}" if current_h2 != "Lead" else next_title
         last_pos = match.end()
 
     if skip_until_level is None:
-        tail_sents = _split_block_sentences(extract[last_pos:])
-        if tail_sents:
-            sections.append((current_title, tail_sents))
+        _flush_block(extract[last_pos:], current_h2, current_full)
     return sections
 
 
-def _sentence_richness_key(sent: str, idx_in_section: int) -> tuple[int, int]:
-    """Prefer concrete mechanisms, numbers, comparisons, and records over bare list headers."""
-    has_digit_or_num = bool(
-        re.search(r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion|first|largest|smallest|fastest|longest|highest|only)\b", sent, re.IGNORECASE)
+def _format_contextual_snippet(full_heading: str, prev_sent: str, focal_sent: str) -> str:
+    """Attach section heading and preceding sentence so scope and antecedents are preserved."""
+    if prev_sent:
+        trimmed_prev = prev_sent if len(prev_sent) <= 240 else (prev_sent[:237].rsplit(" ", 1)[0] + "...")
+        return f"[{full_heading}] {trimmed_prev} {focal_sent}"
+    return f"[{full_heading}] {focal_sent}"
+
+
+def _is_glossary_fragment(focal_sent: str) -> bool:
+    """Detect verbless noun-phrase bullet definitions like 'A circular break of stars that create a ring.'"""
+    low = focal_sent.lower()
+    if re.match(r"^(a|an)\s+(type\s+of|directional\s+break|break\s+of|circular\s+break)\b", low):
+        if not re.search(r"\b(is|are|was|were|has|have|can|produces?|creates?\s+a\s+ring\s+when)\b", low.split(",")[0]):
+            return True
+    return False
+
+
+def _sentence_richness_key(focal_sent: str, idx_in_group: int) -> tuple[int, int]:
+    """Prefer vivid mechanisms, behaviours, origins, and records over bare list lines."""
+    has_vivid_cue = bool(
+        re.search(
+            r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion|"
+            r"first|earliest|oldest|largest|smallest|fastest|longest|highest|only|memorize|remember|"
+            r"camouflage|invented|originated|discovered|unique|unusual)\b",
+            focal_sent,
+            re.IGNORECASE,
+        )
     )
-    return (0 if has_digit_or_num else 1, idx_in_section)
+    return (0 if has_vivid_cue else 1, idx_in_group)
 
 
-def split_into_evidence_sentences(text: str, max_sentences: int = 28) -> list[str]:
-    """Extract balanced standalone sentences across lead AND body sections of a full Wikipedia article."""
+def split_into_evidence_sentences(text: str, max_sentences: int = 24) -> list[str]:
+    """Extract section-tagged, context-preserving snippets balanced across Level-2 sections."""
     sections = _parse_wiki_sections(text)
     if not sections:
         return []
 
     selected: list[str] = []
-    seen: set[str] = set()
+    seen_focals: set[str] = set()
 
-    def _add(s: str) -> None:
-        if s not in seen and len(selected) < max_sentences:
-            seen.add(s)
-            selected.append(s)
+    def _add_formatted(full_heading: str, prev_s: str, focal_s: str) -> bool:
+        if focal_s in seen_focals or len(selected) >= max_sentences:
+            return False
+        seen_focals.add(focal_s)
+        selected.append(_format_contextual_snippet(full_heading, prev_s, focal_s))
+        return True
 
-    # 1. Keep up to 4 lead sentences for core subject identity
-    lead_title, lead_sents = sections[0]
-    lead_cap = 4 if len(sections) > 1 else max_sentences
-    for s in lead_sents[:lead_cap]:
-        _add(s)
+    # 1. Keep up to 3 lead sentences for core subject identity
+    lead_entries = [sec for sec in sections if sec[0] == "Lead"]
+    body_entries = [sec for sec in sections if sec[0] != "Lead"]
 
-    # 2. Round-robin across body sections so facts cover anatomy, behaviour, history, and records
-    body_pools: list[list[str]] = []
-    for _, sents in sections[1:]:
-        ranked = [s for _, s in sorted(((i, s) for i, s in enumerate(sents)), key=lambda p: _sentence_richness_key(p[1], p[0]))]
-        if ranked:
-            body_pools.append(ranked)
+    lead_pairs = [pair for _, _, pairs in lead_entries for pair in pairs]
+    lead_cap = 3 if body_entries else max_sentences
+    for prev_s, focal_s in lead_pairs[:lead_cap]:
+        _add_formatted("Lead", prev_s, focal_s)
 
+    # 2. Group body sections by Level-2 heading (`h2_group`) so articles with 30+ Level-3 glossary
+    #    or country sub-headings cannot flood the snippet budget, and deprioritize stats/list/admin sections.
+    primary_groups: dict[str, list[tuple[str, str, str]]] = {}
+    low_prio_groups: dict[str, list[tuple[str, str, str]]] = {}
+
+    for h2_name, full_heading, pairs in body_entries:
+        is_low = bool(LOW_PRIORITY_SECTION_RE.search(h2_name) or LOW_PRIORITY_SECTION_RE.search(full_heading))
+        target_map = low_prio_groups if is_low else primary_groups
+        bucket = target_map.setdefault(h2_name, [])
+        # Cap contribution from any single Level-3 sub-heading to at most 2 sentences
+        added_from_sub = 0
+        for prev_s, focal_s in pairs:
+            if _is_glossary_fragment(focal_s):
+                continue
+            bucket.append((full_heading, prev_s, focal_s))
+            added_from_sub += 1
+            if full_heading != h2_name and added_from_sub >= 2:
+                break
+
+    def _build_ranked_pools(group_map: dict[str, list[tuple[str, str, str]]], per_h2_cap: int) -> list[list[tuple[str, str, str]]]:
+        pools: list[list[tuple[str, str, str]]] = []
+        for _, items in group_map.items():
+            ranked = [
+                item
+                for _, item in sorted(
+                    enumerate(items),
+                    key=lambda p: _sentence_richness_key(p[1][2], p[0]),
+                )
+            ][:per_h2_cap]
+            if ranked:
+                pools.append(ranked)
+        return pools
+
+    # Round-robin across primary Level-2 sections first (capping any single Level-2 section at 5 snippets)
+    primary_pools = _build_ranked_pools(primary_groups, per_h2_cap=5)
     round_idx = 0
-    while len(selected) < max_sentences and body_pools:
+    while len(selected) < max_sentences and primary_pools:
         progressed = False
-        for pool in body_pools:
+        for pool in primary_pools:
             if round_idx < len(pool):
-                _add(pool[round_idx])
+                fh, ps, fs = pool[round_idx]
+                _add_formatted(fh, ps, fs)
                 progressed = True
                 if len(selected) >= max_sentences:
                     break
@@ -219,11 +300,21 @@ def split_into_evidence_sentences(text: str, max_sentences: int = 28) -> list[st
             break
         round_idx += 1
 
-    # 3. Top up from remaining lead sentences if body sections were short
-    for s in lead_sents[lead_cap:]:
+    # 3. Sample at most 2 items total from low-priority list/statistics/admin sections if slots remain
+    low_pools = _build_ranked_pools(low_prio_groups, per_h2_cap=1)
+    low_added = 0
+    for pool in low_pools:
+        if len(selected) >= max_sentences or low_added >= 2:
+            break
+        fh, ps, fs = pool[0]
+        if _add_formatted(fh, ps, fs):
+            low_added += 1
+
+    # 4. Top up from remaining lead sentences only if article had very few body sections
+    for prev_s, focal_s in lead_pairs[lead_cap:]:
         if len(selected) >= max_sentences:
             break
-        _add(s)
+        _add_formatted("Lead", prev_s, focal_s)
 
     return selected
 
@@ -632,7 +723,7 @@ class EvidenceRetriever:
         url = str(page.get("fullurl") or f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}")
         revid = str(page.get("lastrevid") or "unknown")
         extract = str(page.get("extract") or "")
-        sentences = split_into_evidence_sentences(extract, max_sentences=28)
+        sentences = split_into_evidence_sentences(extract, max_sentences=24)
 
         snippets: list[EvidenceSnippet] = []
         for idx, sent in enumerate(sentences, start=1):

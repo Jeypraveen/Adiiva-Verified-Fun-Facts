@@ -478,19 +478,23 @@ def test_classifier_boundaries_multisection_sampling_unknown_verdict_keys_and_pa
         claims={}, description="marine perciform fish", lead_text="Angelfish live on coral reefs.", is_ambiguous_sense=False, sentence_count=15
     ) == "general"
 
-    # 2. Multi-section sampling pulls from body sections, not just lead
+    # 2. Multi-section sampling pulls from body sections, attaches [Section] + preceding sentence, and skips References/Honours
     article = (
         "Octopuses are soft-bodied marine molluscs that live in oceans worldwide.\n"
         "== Anatomy ==\n"
+        "Octopuses have a closed circulatory system where blood stays inside vessels. "
         "An octopus has three hearts that pump blue copper-rich blood through its body.\n"
         "== Behaviour ==\n"
         "Some octopuses carry coconut shell halves across the sea floor to assemble a shelter.\n"
+        "== Honours ==\n"
+        "Award list entry 2020 that should be skipped from evidence sampling.\n"
         "== References ==\n"
         "Smith 2020 journal reference entry that should be skipped completely.\n"
     )
     sents = split_into_evidence_sentences(article, max_sentences=10)
-    assert any("three hearts" in s for s in sents)
-    assert any("coconut shell" in s for s in sents)
+    assert any("[Anatomy]" in s and "closed circulatory system" in s and "three hearts" in s for s in sents)
+    assert any("[Behaviour]" in s and "coconut shell" in s for s in sents)
+    assert not any("Award list entry" in s for s in sents)
     assert not any("Smith 2020" in s for s in sents)
 
     # 3. Unknown check keys in verifier verdict fail closed, and min_age=6 is reachable
@@ -637,3 +641,92 @@ def test_judge_saves_each_batch_resumes_after_interruption_and_covers_22_verdict
     assert len(verdicts) == 25
     assert verdicts[0] == {"fun": "Dry test line"}
     assert verdicts[1] == {}
+
+
+def test_best_sentence_hedge_preservation_check_and_verifier_context_rule() -> None:
+    from src.checks import check_true_citation_rules
+    from src.models import ResolvedTopicSense
+    from src.pipeline import build_verifier_prompt
+
+    smap = {
+        "S1": EvidenceSnippet(
+            snippet_id="S1",
+            source_url="https://en.wikipedia.org/wiki/Test",
+            source_title="Animal",
+            revision_or_qid="enwiki_rev:1",
+            quote="[Behavior] Some grazing animals eat mixed plants, but prefer to eat 70% clover and 30% grass.",
+        ),
+        "S2": EvidenceSnippet(
+            snippet_id="S2",
+            source_url="https://en.wikipedia.org/wiki/Test",
+            source_title="Animal",
+            revision_or_qid="enwiki_rev:1",
+            quote="[Habitat] Herds graze on open plains. Grazing in this manner uses rocky land that might be unsuitable for crops.",
+        ),
+        "S3": EvidenceSnippet(
+            snippet_id="S3",
+            source_url="https://en.wikipedia.org/wiki/Test",
+            source_title="Animal",
+            revision_or_qid="enwiki_rev:1",
+            quote="[Lifespan] Adults have thick fur, and may hibernate during harsh winters. The reserve opened on 15 May 2010.",
+        ),
+    }
+
+    # 1. Dropping 'prefer' fails true; keeping 'prefer' passes
+    v_drop_pref = check_true_citation_rules(
+        fact_text="These grazing animals eat 70% clover and 30% grass.",
+        cited_ids=["S1"],
+        snippet_map=smap,
+    )
+    assert v_drop_pref.passed is False and "prefer" in (v_drop_pref.reason or "")
+
+    v_keep_pref = check_true_citation_rules(
+        fact_text="These grazing animals prefer to eat 70% clover and 30% grass.",
+        cited_ids=["S1"],
+        snippet_map=smap,
+    )
+    assert v_keep_pref.passed is True
+
+    # 2. Dropping 'might' on the matching 2nd sentence fails true; keeping 'might'/'can' or stating only 1st sentence passes
+    v_drop_might = check_true_citation_rules(
+        fact_text="Grazing uses rocky land that is unsuitable for crops.",
+        cited_ids=["S2"],
+        snippet_map=smap,
+    )
+    assert v_drop_might.passed is False and "might" in (v_drop_might.reason or "")
+
+    v_keep_might = check_true_citation_rules(
+        fact_text="Grazing uses rocky land that might be unsuitable for crops.",
+        cited_ids=["S2"],
+        snippet_map=smap,
+    )
+    assert v_keep_might.passed is True
+
+    v_first_sent = check_true_citation_rules(
+        fact_text="Herds graze across wide open plains.",
+        cited_ids=["S2"],
+        snippet_map=smap,
+    )
+    assert v_first_sent.passed is True
+
+    # 3. Dropping modal 'may' fails true; stating unhedged first clause or calendar 'May' passes
+    v_drop_may = check_true_citation_rules(
+        fact_text="Adults hibernate during harsh winters.",
+        cited_ids=["S3"],
+        snippet_map=smap,
+    )
+    assert v_drop_may.passed is False and "may" in (v_drop_may.reason or "")
+
+    v_calendar_may = check_true_citation_rules(
+        fact_text="The animal reserve opened on 15 May 2010.",
+        cited_ids=["S3"],
+        snippet_map=smap,
+    )
+    assert v_calendar_may.passed is True
+
+    # 4. Verifier prompt allows adding topic name for standalone context when section heading supports it
+    vp = build_verifier_prompt(
+        ResolvedTopicSense(raw_query="fireworks", canonical_title="Fireworks", snippets=[smap["S1"]]),
+        [{"fact_text": "A crackle firework makes popping sounds.", "citations": ["S1"]}],
+    )
+    assert "adding the topic name for standalone context" in vp
