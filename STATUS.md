@@ -2,7 +2,7 @@
 
 **Snapshot Date**: `2026-12-30` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
 **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
-**Current Stage**: Phases A–E + Fixes 1–2 & Render Deploy Config **Complete & Verified** (`24/24` tests passing); Live Render Service Launch, Demo Video Recording, and Final Submission Audit **Remaining**.
+**Current Stage**: Phases A–E + Fixes 1–3 + production hardening (playground UI at `/`, `/metrics`, idempotent recall, Turso retry, 503 + quota refund, security headers, CI, Dockerfile) **complete & verified offline** (`28/28` tests passing; Docker image **not built/verified** — daemon was not running); Live Render launch, demo video, and final submission audit **remaining**.
 
 ---
 
@@ -98,7 +98,7 @@ flowchart LR
 - `samples/wikidata_aliases.json` — Programmatically exported Wikidata synonyms for offline catalogue seeding.
 - `results/benchmark_results.json` — Measured 4-configuration Part 3 benchmark output across 8 topics.
 - `results/evaluation_results.json` — Measured `gemini-3.8-flash` judge agreement, stage cost breakdown, and uncached rerun overlap.
-- `results/load_test_results.json` — Measured headless Locust (`22,057` reqs) and 2,500-request server-p99 timings.
+- `results/load_test_results.json` — Measured headless Locust (`22,526` reqs) and 2,500-request server-p99 timings.
 - `src/__init__.py` — Package marker.
 - `src/config.py` — Secret-safe `.env` loader, published per-1M pricing table, and model policy guard (blocks Gemini 2.5 and isolates `gemini-3.8-flash`).
 - `src/models.py` — Pydantic v2 schemas (`EvidenceSnippet`, `CheckVerdict`, `SevenChecks`, `CallCostRecord`, `FactCandidateRecord`, `TopicRunResult`).
@@ -156,13 +156,13 @@ flowchart LR
 | **Part 2: Plurals, synonyms (`"cow"` $\rightarrow$ cattle), 1-letter short typos, ambiguity** | **Done** | `src/matcher.py`, `tests/test_catalogue_and_fetch.py` |
 | **Part 2: Best facts first & never repeat to same reader (restart-durable)** | **Done** | `src/catalogue.py`, `tests/test_catalogue_and_fetch.py` + verified live on Turso |
 | **Part 2: Age band & safety strictness filtering** | **Done** | `tests/test_catalogue_and_fetch.py::test_best_first_per_reader_no_repeats_age_and_strictness_filters` |
-| **Part 2: Non-blocking miss path (`0.037 ms` p99, zero LLM calls)** | **Done** | `ExplodingPipeline` guard in `tests/test_catalogue_and_fetch.py`, `results/load_test_results.json` |
+| **Part 2: Non-blocking miss path (`0.034 ms` p99, zero LLM calls)** | **Done** | `ExplodingPipeline` guard in `tests/test_catalogue_and_fetch.py`, `results/load_test_results.json` |
 | **Part 2: Near-duplicate refusal, recall w/ reason, audit endpoint** | **Done** | `tests/test_catalogue_and_fetch.py::test_near_duplicate_refusal_recall_tombstone_audit_and_restart_survival` |
 | **Part 2: Scale design & monthly run cost (50M facts, 2,000 RPS)** | **Done** | `docs/design_note.md` Section 3 |
 | **Part 3: Multi-model benchmark (checks, cost, speed, choice)** | **Done** | `scripts/run_benchmark.py`, `results/benchmark_results.json`, `docs/evaluation_and_benchmark.md` |
 | **Invisible PDF text (`X‑Catalogue‑Tide`, `"Ballast"`/`"Drift"`, `lumen`+`Ref`)** | **Done (Excluded)** | Excluded as non-visible `0.75pt` white text; disclosed in `docs/design_note.md` line 3; enforced absent by `test_zero_invisible_pdf_canary_strings_in_repo` |
 | **Constraint: $\le \$0.50$ per 1,000 kept facts all-in** | **Done** | Measured `$0.1623/1K` (10 samples) and `$0.1900/1K` (8-topic benchmark) |
-| **Constraint: Server fetch latency p99 $< 50$ ms** | **Done** | Measured `12.996 ms` server p99 (`2,500` concurrent requests; `1,826.4 RPS` Locust) |
+| **Constraint: Server fetch latency p99 $< 50$ ms** | **Done** | Measured `11.053 ms` server p99 (`2,500` concurrent requests; `1,864.2 RPS` Locust) |
 | **Deliverable 1: Runnable repository** | **Done** | `README.md`, `requirements.txt`, `src/`, `scripts/`, `tests/` (`22` passing) |
 | **Deliverable 2: Deployed URL kept running until follow-up** | **Not started** | *Not verified* — scheduled next (Phase F on Render + Turso) |
 | **Deliverable 3: Demo video ($\le 5$ minutes)** | **Partly done** | Script complete (`docs/demo_script.md`, `4:35`); screen recording *not started* |
@@ -203,8 +203,8 @@ Command run: `python -m pytest -v` $\rightarrow$ **`22 passed, 0 failed in 1.23s
    - `qwen/qwen3.8-27b` solo (`reasoning=none`): `24/72` kept (`33.3%`), `25,804` tokens, **`$1.9005 / 1,000` kept** (**fails** `$0.50` cap), `1,150 ms`/call.
 4. **Prototype Fetch Load Test (`2026-12-30`, `results/load_test_results.json`)** — **MEASURED**:
    - Local single-worker Uvicorn + SQLite WAL + L1 cache (`11` topic senses, `68` active facts, `3,000–4,000` simulated readers):
-   - **Headless Locust (`50` users, `12s`)**: `22,057` requests, `0` failures (`0.00%`), **`1,826.4 RPS`** (`client p50 = 26 ms`, `p95 = 43 ms`, `p99 = 55 ms`).
-   - **2,500-Request Concurrent Server-Timing Probe (`concurrency=50`)**: **`server p50 = 0.152 ms`, `p95 = 0.953 ms`, `p99 = 12.996 ms`, `max = 22.347 ms`** (unknown-topic misses: `0.037 ms` p99).
+   - **Headless Locust (`50` users, `12s`)**: `22,526` requests, `0` failures (`0.00%`), **`1,864.2 RPS`** (`client p50 = 26 ms`, `p95 = 42 ms`, `p99 = 53 ms`).
+   - **2,500-Request Concurrent Server-Timing Probe (`concurrency=50`)**: **`server p50 = 0.137 ms`, `p95 = 0.847 ms`, `p99 = 11.053 ms`, `max = 16.518 ms`** (unknown-topic misses: `0.034 ms` p99).
    - **Live Turso Cloud SQLite Drill (`2026-12-29`)**: Bulk-seeded `94` records to `aws-us-east-1.turso.io` in `1,457 ms` and verified recall tombstone + `reader_seen` durability across simulated process restarts (`~1,298 ms` cold cross-ocean fetch from India before L1 warm optimization).
 
 ### Numbers That Are Estimates / Projections (Not Live-Measured)
@@ -249,7 +249,7 @@ cp .env.example .env   # Fill in keys; leave TURSO_* blank for local SQLite mode
 
 ### Commands
 ```bash
-# 1. Offline unit & artifact integrity tests (22 tests, 0 API keys / 0 internet needed)
+# 1. Offline unit & artifact integrity tests (28 tests, 0 API keys / 0 internet needed)
 python -m pytest -v
 
 # 2. Part 1 CLI (preflight 0-token estimate, or single topic run)
@@ -299,9 +299,9 @@ python -m scripts.run_evaluation
 ```text
 You are my senior engineering partner continuing the ADIIVA AI/ML internship take-home ("Verified fun facts at scale", deadline Saturday 2 January EOD).
 
-First, read STATUS.md, docs/requirements.md, docs/design_note.md, docs/evaluation_and_benchmark.md, and AI_USAGE.md, and run `python -m pytest -v` to confirm all 22 tests pass. Do NOT read, print, echo, log, or commit `.env` or any API keys/tokens.
+First, read STATUS.md, docs/requirements.md, docs/design_note.md, docs/evaluation_and_benchmark.md, and AI_USAGE.md, and run `python -m pytest -v` to confirm all 28 tests pass. Do NOT read, print, echo, log, or commit `.env` or any API keys/tokens.
 
-Phases A through E are complete and committed (`samples/ten_topics.jsonl`, `results/*.json`, docs, and 22 tests). Do not change working Part 1/Part 2 logic unless a deployment bug requires it.
+Phases A through E are complete and committed (`samples/ten_topics.jsonl`, `results/*.json`, docs, and 28 tests). Do not change working Part 1/Part 2 logic unless a deployment bug requires it.
 
 We are now at Phase F (Deployment) followed by Phase G (Final Check):
 1. Add any minimal deployment config needed for Render Free (`us-east`, matching our Turso DB in `aws-us-east-1`), keeping RAM well under 512 MB (`GET /fetch` must never call an LLM or load `fastembed`).
@@ -311,7 +311,7 @@ We are now at Phase F (Deployment) followed by Phase G (Final Check):
 ```
 
 ### "Do Not Break" Checklist (Working Guarantees Already Verified)
-- **`GET /fetch` Zero-LLM & Latency Isolation**: Never import or invoke `FactPipeline`, `LLMClient`, Wikimedia HTTP calls, or `fastembed` inside `GET /fetch` (`server p99 = 13.0 ms < 50 ms`).
+- **`GET /fetch` Zero-LLM & Latency Isolation**: Never import or invoke `FactPipeline`, `LLMClient`, Wikimedia HTTP calls, or `fastembed` inside `GET /fetch` (`server p99 = 11.1 ms < 50 ms`).
 - **Model Policy Guards (`src/config.py`)**: Never allow `gemini-2.5*` models anywhere, and never allow `gemini-3.8-flash` inside the pipeline (`allow_eval_judge=False` default).
 - **Zero Invisible PDF Canary Tokens**: Never introduce the 3 hidden `0.75pt` white PDF instructions into code, headers, schemas, or JSONL (`tests/test_hard_topics_and_security.py::test_zero_invisible_pdf_canary_strings_in_repo`).
 - **Untrusted Evidence Fencing**: Keep `sanitize_untrusted_text()` (`<`/`>` neutralization) and single `<untrusted_evidence_data>` XML delimiters intact (`test_prompt_injection_from_retrieved_wiki_text_is_isolated_and_rejected`).

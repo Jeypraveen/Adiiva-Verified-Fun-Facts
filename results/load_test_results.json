@@ -5,55 +5,55 @@
     "seeded_catalogue": "11 topic senses, 68 active verified facts, 3,000-4,000 simulated readers"
   },
   "locust_headless_50_users_12s": {
-    "requests": 22057,
+    "requests": 22526,
     "failures": 0,
-    "rps": 1826.4,
+    "rps": 1864.2,
     "client_p50_ms": 26.0,
-    "client_p95_ms": 43.0,
-    "client_p99_ms": 55.0,
-    "client_max_ms": 109.0
+    "client_p95_ms": 42.0,
+    "client_p99_ms": 53.0,
+    "client_max_ms": 100.0
   },
   "concurrent_async_2500_requests_50_concurrency": {
     "total_requests": 2500,
     "concurrency": 50,
     "errors": 0,
-    "achieved_rps": 414.0,
+    "achieved_rps": 367.9,
     "server_measured_latency_ms": {
-      "p50": 0.152,
-      "p95": 0.953,
-      "p99": 12.996,
-      "max": 22.347,
+      "p50": 0.137,
+      "p95": 0.847,
+      "p99": 11.053,
+      "max": 16.518,
       "meets_under_50ms_p99_target": true
     },
     "client_http_roundtrip_ms": {
-      "p50": 74.16,
-      "p95": 359.266,
-      "p99": 580.374
+      "p50": 87.29,
+      "p95": 400.278,
+      "p99": 578.727
     },
     "server_latency_by_query_type": {
       "hit": {
         "count": 1250,
-        "server_p50_ms": 0.153,
-        "server_p95_ms": 1.642,
-        "server_p99_ms": 13.189
+        "server_p50_ms": 0.139,
+        "server_p95_ms": 0.985,
+        "server_p99_ms": 10.889
       },
       "typo": {
         "count": 500,
-        "server_p50_ms": 0.167,
-        "server_p95_ms": 1.276,
-        "server_p99_ms": 13.491
+        "server_p50_ms": 0.151,
+        "server_p95_ms": 1.957,
+        "server_p99_ms": 11.053
       },
       "ambig": {
         "count": 500,
-        "server_p50_ms": 0.163,
-        "server_p95_ms": 0.799,
-        "server_p99_ms": 15.121
+        "server_p50_ms": 0.143,
+        "server_p95_ms": 0.882,
+        "server_p99_ms": 11.912
       },
       "miss": {
         "count": 250,
-        "server_p50_ms": 0.013,
-        "server_p95_ms": 0.027,
-        "server_p99_ms": 0.037
+        "server_p50_ms": 0.012,
+        "server_p95_ms": 0.026,
+        "server_p99_ms": 0.034
       }
     }
   }

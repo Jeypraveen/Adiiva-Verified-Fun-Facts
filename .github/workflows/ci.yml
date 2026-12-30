@@ -1,0 +1,38 @@
+name: CI
+
+# Runs the fully offline test suite on every push and pull request.
+# No secrets are needed or used: tests never call Groq, Gemini, Wikipedia, or Turso.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run offline tests
+        run: python -m pytest -v
+
+      - name: Fail if a tracked file looks like a secret or forbidden artifact
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|\.pdf$|\.zip$|\.db$|^\.cache/'; then
+            echo "Forbidden file is tracked"; exit 1
+          fi
+          if git grep -nE 'gsk_[A-Za-z0-9]{20,}|AIzaSy[A-Za-z0-9_-]{30,}|eyJhbGci[A-Za-z0-9_-]{30,}' -- . ':!.github'; then
+            echo "Secret-looking string found"; exit 1
+          fi

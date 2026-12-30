@@ -74,17 +74,17 @@ Tested via **two fresh live uncached passes (`Run A` vs `Run B`)** across `Godzi
 ---
 
 ### 1.4 Fetch Latency Under Load & Test Methodology
-- **How Tested**: [scripts/run_load_test.py](file:///c:/PRO-CERT/Adiiva/scripts/run_load_test.py) spawned a live single-worker `uvicorn` FastAPI process on `127.0.0.1:8099` backed by SQLite WAL + L1 write-through cache seeded with all `11` topic senses (`68` active facts) across `3,000–4,000` simulated readers, running a mixed workload (`50%` exact/plurals/synonyms, `20%` typos, `20%` ambiguous `Mercury`, `10%` unknown-topic misses) via:
-  1. **Headless Locust (`locust 2.49.0`, 50 concurrent users, 12s)** ([scripts/locustfile.py](file:///c:/PRO-CERT/Adiiva/scripts/locustfile.py)): **`22,057` requests, `0` failures (`0.00%`), `1,826.4 RPS`** (`client p50 = 26 ms`, `p95 = 43 ms`, `p99 = 55 ms`).
+- **How Tested** (re-run after the production-hardening middleware was added, so these numbers include `X-Request-ID`/security-header and metrics overhead): [scripts/run_load_test.py](file:///c:/PRO-CERT/Adiiva/scripts/run_load_test.py) spawned a live single-worker `uvicorn` FastAPI process on `127.0.0.1:8099` backed by SQLite WAL + L1 write-through cache seeded with all `11` topic senses (`68` active facts) across `3,000–4,000` simulated readers, running a mixed workload (`50%` exact/plurals/synonyms, `20%` typos, `20%` ambiguous `Mercury`, `10%` unknown-topic misses) via:
+  1. **Headless Locust (`locust 2.49.0`, 50 concurrent users, 12s)** ([scripts/locustfile.py](file:///c:/PRO-CERT/Adiiva/scripts/locustfile.py)): **`22,526` requests, `0` failures (`0.00%`), `1,864.2 RPS`** (`client p50 = 26 ms`, `p95 = 42 ms`, `p99 = 53 ms`).
   2. **2,500-Request Concurrent Async Server-Timing Probe (`concurrency=50`)**:
 
 | Query Category (`2,500` Requests, `0` Errors) | Server `p50` | Server `p95` | Server `p99` | Target (`p99 < 50 ms`) |
 | :--- | ---: | ---: | ---: | :---: |
-| **Overall Server-Measured Latency** | **0.152 ms** | **0.953 ms** | **12.996 ms** (`max 22.35 ms`) | **PASS (3.8$\times$ margin)** |
-| Exact / Plural / Synonym Hits (`1,250` reqs) | 0.153 ms | 1.642 ms | 13.189 ms | PASS |
-| SymSpell Misspellings (`500` reqs, e.g. `"cwo"`, `"octupus"`) | 0.167 ms | 1.276 ms | 13.491 ms | PASS |
-| Ambiguous `"Mercury"` Senses (`500` reqs) | 0.163 ms | 0.799 ms | 15.121 ms | PASS |
-| Unknown-Topic Fast Misses (`250` reqs, e.g. `"dog"`) | **0.013 ms** | **0.027 ms** | **0.037 ms** | PASS |
+| **Overall Server-Measured Latency** | **0.137 ms** | **0.847 ms** | **11.053 ms** (`max 16.52 ms`) | **PASS (4.5$\times$ margin)** |
+| Exact / Plural / Synonym Hits (`1,250` reqs) | 0.139 ms | 0.985 ms | 10.889 ms | PASS |
+| SymSpell Misspellings (`500` reqs, e.g. `"cwo"`, `"octupus"`) | 0.151 ms | 1.957 ms | 11.053 ms | PASS |
+| Ambiguous `"Mercury"` Senses (`500` reqs) | 0.143 ms | 0.882 ms | 11.912 ms | PASS |
+| Unknown-Topic Fast Misses (`250` reqs, e.g. `"dog"`) | **0.012 ms** | **0.026 ms** | **0.034 ms** | PASS |
 
 ---
 

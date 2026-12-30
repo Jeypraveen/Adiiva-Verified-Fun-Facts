@@ -228,20 +228,43 @@ class TursoHTTPBackend:
         return cell.get("value")
 
     def _post_pipeline(self, requests_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """POST one pipeline batch, retrying ONCE on a stale keep-alive socket or a transient 502/503/504.
+
+        Why: after ~10 idle minutes a proxy may silently drop the pooled TCP connection; the first
+        request on it then fails before the server ever sees it. One retry on a fresh socket hides
+        this. Writes stay safe to retry because every batch is a single BEGIN..COMMIT transaction and
+        the `facts` table has UNIQUE(norm_hash) (a double-apply would error, never duplicate data).
+        """
         payload = {"requests": [*requests_list, {"type": "close"}]}
-        try:
-            resp = self._client.post(
-                self._pipeline_url,
-                json=payload,
-                headers={
-                    "Authorization": f"Bearer {self._auth_token}",
-                    "Content-Type": "application/json",
-                },
-            )
-            resp.raise_for_status()
-            body = resp.json()
-        except Exception as exc:
-            raise RuntimeError(f"Turso pipeline error: {self._scrub(str(exc))}") from None
+        transient_statuses = (502, 503, 504)
+        transient_errors = (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.RemoteProtocolError,
+            httpx.ReadError,
+        )
+        body: dict[str, Any] = {}
+        for attempt in (1, 2):
+            try:
+                resp = self._client.post(
+                    self._pipeline_url,
+                    json=payload,
+                    headers={
+                        "Authorization": f"Bearer {self._auth_token}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                if resp.status_code in transient_statuses and attempt == 1:
+                    continue
+                resp.raise_for_status()
+                body = resp.json()
+                break
+            except transient_errors as exc:
+                if attempt == 1:
+                    continue
+                raise RuntimeError(f"Turso pipeline error: {self._scrub(str(exc))}") from None
+            except Exception as exc:
+                raise RuntimeError(f"Turso pipeline error: {self._scrub(str(exc))}") from None
 
         results = body.get("results") or []
         for res in results:

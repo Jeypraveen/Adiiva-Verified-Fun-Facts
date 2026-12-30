@@ -9,6 +9,9 @@ Key architectural rules:
   X-Admin-Key) or ADMIN_API_KEY (via X-Admin-Key), returns cached/catalogued topics
   immediately with zero LLM calls, caps topic length, and enforces per-key hourly/daily
   limits plus a global sliding-window burst cap with explicit reset timestamps on 429.
+  If an upstream call (Wikipedia/Groq) fails, the caller gets a clean 503 and the quota
+  slot is refunded.
+- Every response carries X-Request-ID (for tracing) and basic security headers.
 """
 
 from __future__ import annotations
@@ -18,12 +21,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import hashlib
 import math
+import re
 import secrets
 import threading
 import time
+import uuid
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 
 from src.catalogue import (
@@ -35,10 +42,52 @@ from src.catalogue import (
 )
 from src.config import PROJECT_ROOT, Settings
 from src.db import DatabaseBackend
+from src.metrics import RuntimeMetrics
 from src.models import FactCandidateRecord, TopicRunResult
 from src.pipeline import FactPipeline
+from src.playground import PLAYGROUND_HTML
 
 MAX_GENERATE_TOPIC_LENGTH = 80
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+
+
+class SecurityHeadersMiddleware:
+    """Pure-ASGI middleware (negligible overhead on the hot /fetch path).
+
+    Adds X-Request-ID (re-uses a caller-supplied safe id, else generates one) plus basic
+    hardening headers to every HTTP response.
+    """
+
+    def __init__(self, app) -> None:  # type: ignore[no-untyped-def]
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:  # type: ignore[no-untyped-def]
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        incoming = ""
+        for name, value in scope.get("headers", []):
+            if name == b"x-request-id":
+                incoming = value.decode("latin-1")
+                break
+        request_id = incoming if _SAFE_REQUEST_ID_RE.match(incoming) else uuid.uuid4().hex
+
+        async def send_with_headers(message) -> None:  # type: ignore[no-untyped-def]
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.extend(
+                    [
+                        (b"x-request-id", request_id.encode("latin-1")),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"x-frame-options", b"DENY"),
+                        (b"referrer-policy", b"no-referrer"),
+                    ]
+                )
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 class RecallRequest(BaseModel):
@@ -101,6 +150,7 @@ def create_app(
     )
 
     rate_lock = threading.Lock()
+    metrics = RuntimeMetrics()
     gen_timestamps: deque[float] = deque()
     per_key_hour_timestamps: dict[str, deque[float]] = {}
     per_key_day_timestamps: dict[str, deque[float]] = {}
@@ -160,6 +210,16 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.catalogue = catalogue
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def playground() -> HTMLResponse:
+        """Zero-dependency HTML playground (no LLM, no DB) for reviewers and the demo video."""
+        return HTMLResponse(PLAYGROUND_HTML)
+
+    @app.get("/metrics")
+    def get_metrics() -> dict[str, object]:
+        return {**metrics.snapshot(), **catalogue.stats()}
 
     @app.get("/healthz")
     def healthz() -> dict[str, object]:
@@ -175,7 +235,7 @@ def create_app(
         sense: Annotated[str | None, Query(max_length=60)] = None,
         limit: Annotated[int, Query(ge=1, le=10)] = 5,
     ) -> FetchResponse:
-        return catalogue.fetch_facts(
+        result = catalogue.fetch_facts(
             topic=topic,
             reader_id=reader_id,
             age=age,
@@ -184,6 +244,8 @@ def create_app(
             sense=sense,
             limit=limit,
         )
+        metrics.record_fetch(result.hit, result.server_latency_ms)
+        return result
 
     @app.get("/facts/{fact_id}/audit")
     def audit_fact(fact_id: str) -> dict[str, object]:
@@ -229,6 +291,7 @@ def create_app(
         # 1. Cached / already-catalogued topics return immediately without calling the LLM or spending quota
         cached = catalogue.get_cached_topic_run(req.topic)
         if cached is not None:
+            metrics.record_generate("cached")
             return cached
 
         # 2. Enforce strict per-key hourly/daily caps + global per-minute sliding window before calling Groq
@@ -241,6 +304,7 @@ def create_app(
                 msg, retry_sec = _format_reset_detail(
                     "Per-key hourly generation limit", hourly_cap, "hour", 3600.0, q_hr[0], now
                 )
+                metrics.record_generate("rate_limited")
                 raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
 
             q_day = per_key_day_timestamps.setdefault(key_bucket, deque())
@@ -250,6 +314,7 @@ def create_app(
                 msg, retry_sec = _format_reset_detail(
                     "Per-key daily generation limit", daily_cap, "day", 86400.0, q_day[0], now
                 )
+                metrics.record_generate("rate_limited")
                 raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
 
             while gen_timestamps and (now - gen_timestamps[0]) > 60.0:
@@ -258,25 +323,44 @@ def create_app(
                 msg, retry_sec = _format_reset_detail(
                     "Generation sliding-window rate cap", max_generates_per_minute, "minute", 60.0, gen_timestamps[0], now
                 )
+                metrics.record_generate("rate_limited")
                 raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
 
             q_hr.append(now)
             q_day.append(now)
             gen_timestamps.append(now)
 
-        pipe = get_pipeline()
-        existing_rows = catalogue.db.query_all("SELECT fact_text FROM facts WHERE status = 'active'")
-        res = pipe.run_topic(
-            req.topic,
-            catalogue_existing_facts=[r["fact_text"] for r in existing_rows],
-            dedupe_scope="catalogue",
-        )
+        try:
+            pipe = get_pipeline()
+            existing_rows = catalogue.db.query_all("SELECT fact_text FROM facts WHERE status = 'active'")
+            res = pipe.run_topic(
+                req.topic,
+                catalogue_existing_facts=[r["fact_text"] for r in existing_rows],
+                dedupe_scope="catalogue",
+            )
+        except (RuntimeError, httpx.HTTPError):
+            # Upstream (Wikipedia / Groq / Turso) failed: refund this caller's quota slot and return a
+            # clean 503. Internal error text is NOT echoed (it could contain URLs or request details).
+            with rate_lock:
+                for q in (per_key_hour_timestamps[key_bucket], per_key_day_timestamps[key_bucket], gen_timestamps):
+                    try:
+                        q.remove(now)
+                    except ValueError:
+                        pass
+            metrics.record_generate("failed")
+            raise HTTPException(
+                status_code=503,
+                detail="Upstream data/LLM provider temporarily unavailable. Your quota was not consumed; retry shortly.",
+                headers={"Retry-After": "30"},
+            ) from None
+
         if req.ingest:
             for k in res.kept_facts:
                 catalogue.ingest_candidate(k)
             for rej in res.rejected_candidates:
                 catalogue.ingest_candidate(rej)
         catalogue.store_cached_topic_run(req.topic, res)
+        metrics.record_generate("live")
         return res
 
     return app

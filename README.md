@@ -7,7 +7,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 ## Key Measured Highlights
 - **All-In Generation & Verification Cost**: **`$0.1623` per 1,000 kept facts** across 10 diverse sample topics (`$0.1900 / 1,000` on the 8-topic hard-case benchmark) — **2.6$\times$–3.1$\times$ under the `$0.50` constraint**, including all rejected candidates, thin topics, and internal reasoning tokens.
 - **External Cross-Provider Judge Agreement (`gemini-3.8-flash`)**: **`92.65%` (`63/68`)** True & Safe agreement on kept facts and **`88.89%`** Recall on real non-duplicate rejected candidates (zero manual human labelling). Note that [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) and the judge-agreement numbers come from the pipeline before Fix 1 (`temperature=0.1`, unbatched verifier), whereas Fix 1 (`temperature=0.0`, batched verifier with missing-verdict retry) was validated by the separate `Run A` versus `Run B` rerun, whose overlap (`97.44%` symmetric, `100.0%` directional) is a semantic measure (`cosine >= 0.78`) on 3 topics.
-- **Fetch Throughput & Server Latency**: **`1,826.4 RPS`** sustained on a single Uvicorn worker under 50-user Locust load (`0.00%` failures), with **server-measured `p50 = 0.152 ms`, `p95 = 0.953 ms`, `p99 = 12.996 ms`** (`< 50 ms` target; unknown-topic misses take `0.037 ms` p99).
+- **Fetch Throughput & Server Latency**: **`1,864.2 RPS`** sustained on a single Uvicorn worker under 50-user Locust load (`0.00%` failures), with **server-measured `p50 = 0.137 ms`, `p95 = 0.847 ms`, `p99 = 11.053 ms`** (`< 50 ms` target; unknown-topic misses take `0.034 ms` p99).
 - **Restart-Durable State**: Supports local `sqlite3` (WAL mode) out of the box and **Turso Cloud SQLite** via `TURSO_DATABASE_URL` so per-reader seen history and recall tombstones survive container spin-downs and restarts.
 
 ---
@@ -54,9 +54,10 @@ To keep `<RENDER_URL>` warm (`744h <= 750h/month` for a single free service):
 - [docs/demo_script.md](file:///c:/PRO-CERT/Adiiva/docs/demo_script.md) — $\le 5$-minute walkthrough script.
 - [AI_USAGE.md](file:///c:/PRO-CERT/Adiiva/AI_USAGE.md) — Full disclosure of AI coding assistant usage and human overrides.
 - [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) — 94-line JSONL output (`68` kept, `26` rejected) across 10 topics (`octopus`, `volcanoes`, `the moon`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `cow`, `Lionel Messi`, `Pterostichus ebeninus`).
+  - **Why 9 topic names appear in the file, not 10**: the 10th topic, *Pterostichus ebeninus* (an obscure ground beetle), resolved to a single Wikidata description line ("species of insect"). The generator was told never to pad, returned **0 candidates**, so that topic correctly contributes **0 JSONL lines** (0 kept, 0 rejected). Its token cost is recorded in the run summary (`0` kept facts, no padding).
 - `results/` — Reproducible measured outputs ([benchmark_results.json](file:///c:/PRO-CERT/Adiiva/results/benchmark_results.json), [evaluation_results.json](file:///c:/PRO-CERT/Adiiva/results/evaluation_results.json), [load_test_results.json](file:///c:/PRO-CERT/Adiiva/results/load_test_results.json)).
 - `src/` — Core implementation (`config.py`, `models.py`, `cache.py`, `llm_client.py`, `evidence.py`, `checks.py`, `pipeline.py`, `db.py`, `matcher.py`, `catalogue.py`, `api.py`).
-- `tests/` — 21 offline unit and artifact-integrity tests (`pytest`).
+- `tests/` — 28 offline unit, hardening, and artifact-integrity tests (`pytest`).
 
 ---
 
@@ -139,6 +140,23 @@ python -m scripts.run_evaluation
 
 ---
 
+## Production Hardening (Built Into the Service)
+
+| Feature | What it does | Where / proof |
+| :--- | :--- | :--- |
+| **Playground UI** | Zero-dependency HTML page at `GET /` to try `/fetch`, audit a fact (evidence + 7 checks + cost), and `POST /generate` with a reviewer key. API text is written with `textContent` only (no HTML injection). | `src/playground.py`, `tests/test_hardening.py` |
+| **`GET /metrics`** | Live in-memory fetch hit/miss counts, rolling server-side `p50/p95/p99`, and `/generate` cached vs live vs failed vs rate-limited counts (resets on restart). | `src/metrics.py` |
+| **Idempotent recall** | Repeating `POST /facts/{id}/recall` returns the original tombstone (`already_recalled: true`) and never writes a duplicate audit row. | `src/catalogue.py`, `tests/test_hardening.py` |
+| **Retry-safe Turso** | One automatic retry on a stale keep-alive socket or transient `502/503/504`; writes are single transactions and `facts.norm_hash` is `UNIQUE`, so a retry can never create duplicates. | `src/db.py`, `tests/test_hardening.py` |
+| **Clean upstream failure** | If Wikipedia/Groq fails during `/generate`, the caller gets `503` + `Retry-After`, **the reviewer's quota slot is refunded**, and internal error text is not echoed. | `src/api.py`, `tests/test_hardening.py` |
+| **Request tracing & headers** | Every response has `X-Request-ID` (a safe caller-supplied id is echoed, anything else replaced), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. | `src/api.py` (pure-ASGI middleware) |
+| **CI** | GitHub Actions runs the offline test suite and a tracked-file secret/forbidden-artifact guard on every push and PR (no secrets needed). | `.github/workflows/ci.yml` |
+| **Docker** | Non-root `python:3.12-slim` image with a `/healthz` healthcheck and a `.dockerignore` that blocks `.env`, caches, databases, zips and PDFs. **Not verified: the Docker daemon was not running on the author's machine when this was added, so the image has not been built or run.** Render deploys from `render.yaml`, not this image. | `Dockerfile`, `.dockerignore` |
+
+Run locally in Docker (after you have verified the build yourself): `docker build -t fun-facts . && docker run --rm -p 8000:8000 --env-file .env fun-facts`.
+
+---
+
 ## Complete Technology, Model, Provider & AI Assistant Disclosure
 
 Per the assignment rules (*"Any language, framework, database, model or provider. Name each one. AI coding assistants are fine. Tell us where you used them."*):
@@ -161,7 +179,7 @@ Per the assignment rules (*"Any language, framework, database, model or provider
   - **Google AI Studio / Gemini Developer API (`generativelanguage.googleapis.com`)**:
     - `gemini-3.5-flash-lite` — Part 3 secondary-provider benchmark participant.
     - `gemini-3.8-flash` — Strictly external evaluation judge (*"judge agreement"*, never used inside the pipeline).
-- **Hosting Platform (Deployed URL)**: **Render** (Free Web Service; sleeps after 15 idle minutes unless kept warm, with durable state stored externally in Turso Cloud SQLite).
+- **Hosting Platform (Deployed URL)**: **Render** (Free Web Service; sleeps after 15 idle minutes unless kept warm, with durable state stored externally in Turso Cloud SQLite). **CI**: GitHub Actions. **Container**: Docker (optional, local).
 - **AI Coding Assistant**: **Google Antigravity** was used across PDF forensic inspection, scaffolding, module implementation, test generation, and documentation drafting under line-by-line author review and empirical overrides; see [AI_USAGE.md](file:///c:/PRO-CERT/Adiiva/AI_USAGE.md) for the phase-by-phase breakdown.
 
 ---

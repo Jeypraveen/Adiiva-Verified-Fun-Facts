@@ -488,7 +488,12 @@ class CatalogueService:
         )
 
     def recall_fact(self, fact_id: str, reason: str) -> dict[str, Any]:
-        """Pull a wrong fact immediately and record an immutable recall reason."""
+        """Pull a wrong fact immediately and record an immutable recall reason.
+
+        Idempotent: recalling an already-recalled fact returns the ORIGINAL tombstone
+        (same recall_id/reason/timestamp, `already_recalled=True`) and writes nothing new,
+        so a client retry after a network timeout never creates duplicate audit rows.
+        """
         clean_reason = (reason or "").strip()
         if not clean_reason:
             raise ValueError("Recall reason must not be empty.")
@@ -496,11 +501,29 @@ class CatalogueService:
         if not rows:
             raise KeyError(f"Fact '{fact_id}' not found.")
 
+        if rows[0]["status"] == "recalled":
+            prior = self.db.query_all(
+                "SELECT recall_id, reason, recalled_at FROM fact_recalls WHERE fact_id = ? ORDER BY recalled_at ASC LIMIT 1",
+                [fact_id],
+            )
+            if prior:
+                return {
+                    "recall_id": prior[0]["recall_id"],
+                    "fact_id": fact_id,
+                    "status": "recalled",
+                    "reason": prior[0]["reason"],
+                    "recalled_at": prior[0]["recalled_at"],
+                    "already_recalled": True,
+                }
+
         recall_id = f"rec_{uuid.uuid4().hex[:12]}"
         now = utc_now_iso()
         self.db.execute_batch(
             [
-                ("UPDATE facts SET status = 'recalled' WHERE fact_id = ?", [fact_id]),
+                (
+                    "UPDATE facts SET status = 'recalled' WHERE fact_id = ?",
+                    [fact_id],
+                ),
                 (
                     "INSERT INTO fact_recalls (recall_id, fact_id, reason, recalled_at) VALUES (?, ?, ?, ?)",
                     [recall_id, fact_id, clean_reason, now],
@@ -516,6 +539,7 @@ class CatalogueService:
             "status": "recalled",
             "reason": clean_reason,
             "recalled_at": now,
+            "already_recalled": False,
         }
 
     def get_fact_audit(self, fact_id: str) -> dict[str, Any]:

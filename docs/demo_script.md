@@ -5,7 +5,7 @@
 ---
 
 ## `[0:00 – 0:30]` 1. Goal & Two-Path Architecture (30s)
-- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. The system splits into two decoupled paths: Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.16 to $0.19` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory SymSpell/alias cache and durable Turso Cloud SQLite, serving p99 fetches in `13 milliseconds`."*
+- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. The system splits into two decoupled paths: Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.16 to $0.19` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory SymSpell/alias cache and durable Turso Cloud SQLite, serving p99 fetches in `11 milliseconds`."*
 - **Show**: Briefly flash the Mermaid diagram in [docs/design_note.md](file:///c:/PRO-CERT/Adiiva/docs/design_note.md).
 
 ---
@@ -16,7 +16,7 @@
   python -m scripts.generate_samples --topics "Mercury" "Pterostichus ebeninus" --output .cache/demo_run.jsonl
   ```
 - **Show & Explain**:
-  1. **Preflight token guard**: Point out how `Mercury` resolves via Wikidata/Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while `Pterostichus ebeninus` resolves to a 2-sentence beetle stub.
+  1. **Preflight token guard**: Point out how `Mercury` resolves via Wikidata/Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while `Pterostichus ebeninus` resolves to a one-line Wikidata stub ("species of insect") and the generator returns 0 candidates.
   2. **Inspect one kept JSONL record & one rejected record**:
      ```powershell
      python -c "import json; lines=[json.loads(l) for l in open('.cache/demo_run.jsonl',encoding='utf-8')]; print(json.dumps(lines[0], indent=2)); print(json.dumps([x for x in lines if x['decision']=='rejected'][0], indent=2))"
@@ -61,5 +61,5 @@
 ## `[3:45 – 4:35]` 4. Benchmark, Evaluation & Honest Failure Modes (50s)
 - **Show** [docs/evaluation_and_benchmark.md](file:///c:/PRO-CERT/Adiiva/docs/evaluation_and_benchmark.md):
   - **4-Model Benchmark**: `gpt-oss-20b + gpt-oss-120b` (`$0.19/1K`, `910 ms`/call, `0` thin-topic leaks) vs `20B` solo (`3` leaks on *Llanfair Kilgeddin*), `gemini-3.5-flash-lite` (`$0.5024/1K`, fails cap), and `qwen/qwen3.8-27b` (`$1.90/1K`, fails cap).
-  - **Measured Evaluation**: `92.65%` external `gemini-3.8-flash` True+Safe judge agreement, `88.89%` Recall on real rejected candidates, `1,826 RPS` Locust throughput with `13.0 ms` server p99.
+  - **Measured Evaluation**: `92.65%` external `gemini-3.8-flash` True+Safe judge agreement, `88.89%` Recall on real rejected candidates, `1,864 RPS` Locust throughput with `11.1 ms` server p99.
   - **What does not work yet**: Call out verifier `max_output_tokens` truncation on reasoning spikes, `fun_score=3` encyclopedic leniency, and high-cosine distinct awards (`eight Ballon d'Or` vs `FIFA eight times`).
