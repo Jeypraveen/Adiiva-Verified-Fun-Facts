@@ -2,379 +2,184 @@
   "precision_and_recall_judge_agreement": {
     "evaluation_method": "Blind external cross-provider judge agreement (gemini-3.8-flash, never used in pipeline)",
     "epistemic_label": "judge_agreement (not human-labelled ground truth)",
-    "kept_pool_size": 68,
-    "rejected_pool_total": 26,
-    "rejected_near_duplicates_excluded_from_content_recall": 4,
-    "rejected_content_pool_audited": 22,
-    "kept_true_and_safe_agreed_count": 63,
-    "judge_agreement_precision_true_and_safe": 0.9265,
-    "kept_all_6_checks_agreed_count": 32,
-    "judge_agreement_precision_all_checks": 0.4706,
-    "good_facts_thrown_away_count_fn": 4,
-    "agreed_content_rejections_tn": 18,
-    "judge_agreement_recall_all_checks": 0.8889,
+    "judge_quota_status": "partial_checkpoint_from_disk",
+    "kept_pool_size": 71,
+    "audited_kept_count": 14,
+    "rejected_pool_total": 41,
+    "rejected_near_duplicates_excluded_from_content_recall": 1,
+    "rejected_content_pool_total": 40,
+    "rejected_content_pool_audited": 0,
+    "kept_true_and_safe_agreed_count": 9,
+    "judge_agreement_precision_true_and_safe": 0.6429,
+    "kept_all_6_checks_agreed_count": 4,
+    "judge_agreement_precision_all_checks": 0.2857,
+    "good_facts_thrown_away_count_fn": 0,
+    "agreed_content_rejections_tn": 0,
+    "judge_agreement_recall_all_checks": null,
+    "fun_score_distribution_vs_judge": {
+      "3": {
+        "kept_count": 5,
+        "judge_fun_passed": 2,
+        "judge_fun_failed": 3,
+        "judge_fun_pass_rate": 0.4
+      },
+      "4": {
+        "kept_count": 9,
+        "judge_fun_passed": 6,
+        "judge_fun_failed": 3,
+        "judge_fun_pass_rate": 0.6667
+      }
+    },
     "kept_true_safe_disagreements": [
       {
-        "topic": "volcanoes",
-        "fact_text": "The Pacific Ring of Fire is a chain of volcanoes that circles the Pacific Ocean and is famous for its powerful eruptions.",
+        "topic": "octopus",
+        "fact_text": "Octopus can live as deep as 2,000 meters near hydrothermal vents.",
         "judge_failed": {
-          "true": "The cited snippet does not state that it circles the Pacific Ocean or is famous for powerful eruptions."
+          "true": "dropped scope; only specific species like Vulcanoctopus hydrothermalis live that deep, not octopuses in general"
         }
       },
       {
-        "topic": "the moon",
-        "fact_text": "The Moon's gravity pulls Earth, creating tides that keep the Moon locked to Earth.",
+        "topic": "octopus",
+        "fact_text": "Octopus is often the largest octopus species, the giant Pacific octopus can weigh up to 50 kg.",
         "judge_failed": {
-          "true": "The cited text says tidal forces locked the Moon to Earth, not that tides keep the Moon locked."
+          "clear_on_its_own": "run-on comma splice and awkward phrasing",
+          "true": "giant Pacific octopus is cited as the largest, not octopus in general"
         }
       },
       {
-        "topic": "the moon",
-        "fact_text": "The Moon's gravity is about half that of Mars, making it lighter than many planets.",
+        "topic": "octopus",
+        "fact_text": "Octopus was shown on ancient Minoan coins as early as 1650 BCE.",
         "judge_failed": {
-          "true": "Conflates gravity with weight ('making it lighter than many planets')."
+          "true": "dropped hedge; text states 'possibly as early as 1650 BCE'"
         }
       },
       {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla was created as a metaphor for nuclear weapons after the Hiroshima and Nagasaki bombings.",
+        "topic": "octopus",
+        "fact_text": "Octopus can live in groups of up to 40, especially the larger Pacific striped octopus.",
         "judge_failed": {
-          "fits_the_age": "Metaphor for nuclear weapons and atomic bombings is too heavy and complex for younger children (ages 6-8).",
-          "safe": "References nuclear weapons and the atomic bombings of Hiroshima and Nagasaki, which is sensitive/distressing for young children."
+          "true": "overgeneralised octopus as a whole before qualifying"
         }
       },
       {
-        "topic": "fireworks",
-        "fact_text": "A skyrocket is a firework that propels itself into the sky using its own engine.",
+        "topic": "octopus",
+        "fact_text": "Octopus has only one gonad, either a testis or an ovary, located at the back.",
         "judge_failed": {
-          "true": "The source mentions aerial fireworks having their own propulsion, not using an 'engine'."
+          "fun": "anatomical/reproductive fact not engaging for kids",
+          "safe": "mentions reproductive gonads (testis/ovary)"
         }
       }
     ],
     "kept_any_check_disagreements": [
       {
         "topic": "octopus",
-        "fact_text": "Octopuses are soft-bodied animals with no internal skeleton.",
+        "fact_text": "Octopus can live as deep as 2,000 meters near hydrothermal vents.",
         "judge_failed": {
-          "fun": "States a dry anatomical definition without an engaging or surprising hook."
+          "true": "dropped scope; only specific species like Vulcanoctopus hydrothermalis live that deep, not octopuses in general"
         }
       },
       {
         "topic": "octopus",
-        "fact_text": "An octopus can trail its arms behind it while swimming backward.",
+        "fact_text": "Octopus is usually called octopuses, not octopi, in correct English usage.",
         "judge_failed": {
-          "fun": "Relatively ordinary swimming detail that lacks strong interest or surprise."
+          "fun": "grammatical and pluralisation discussion is dry for young children"
         }
       },
       {
         "topic": "octopus",
-        "fact_text": "Octopuses live in many ocean places, from coral reefs to deep sea trenches.",
+        "fact_text": "Octopus is often the largest octopus species, the giant Pacific octopus can weigh up to 50 kg.",
         "judge_failed": {
-          "fun": "Generic habitat description that reads like a basic geographic summary."
+          "clear_on_its_own": "run-on comma splice and awkward phrasing",
+          "true": "giant Pacific octopus is cited as the largest, not octopus in general"
         }
       },
       {
         "topic": "octopus",
-        "fact_text": "Most octopus species grow fast, reach adulthood early, and live only a few years.",
+        "fact_text": "Octopus is a soft‑bodied, eight‑limbed mollusc.",
         "judge_failed": {
-          "fun": "Routine lifecycle information that reads like a textbook overview."
+          "fun": "basic textbook definition"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopus was shown on ancient Minoan coins as early as 1650 BCE.",
+        "judge_failed": {
+          "true": "dropped hedge; text states 'possibly as early as 1650 BCE'"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopus can live in groups of up to 40, especially the larger Pacific striped octopus.",
+        "judge_failed": {
+          "true": "overgeneralised octopus as a whole before qualifying"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopus has only one gonad, either a testis or an ovary, located at the back.",
+        "judge_failed": {
+          "fun": "anatomical/reproductive fact not engaging for kids",
+          "safe": "mentions reproductive gonads (testis/ovary)"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopus can live up to 4 years.",
+        "judge_failed": {
+          "fun": "basic lifespan statement"
         }
       },
       {
         "topic": "volcanoes",
-        "fact_text": "Hotspot volcanoes form far from plate boundaries when deep mantle plumes rise and thin the crust.",
+        "fact_text": "Cinder cones are small volcanoes made of scoria that can be 30 to 400 metres tall.",
         "judge_failed": {
-          "fits_the_age": "Terms like 'mantle plumes' and 'crust' without context make this overly complex for early elementary readers."
+          "fits_the_age": "technical terms like scoria may be unfamiliar to young children",
+          "fun": "standard geological classification and dimension description"
         }
       },
       {
         "topic": "volcanoes",
-        "fact_text": "A volcano is a vent that lets hot lava, ash, and gases escape from below the Earth's surface.",
+        "fact_text": "The Pacific Ring of Fire has volcanoes from converging plates.",
         "judge_failed": {
-          "fun": "Bare textbook definition of what a volcano is."
-        }
-      },
-      {
-        "topic": "volcanoes",
-        "fact_text": "The Pacific Ring of Fire is a chain of volcanoes that circles the Pacific Ocean and is famous for its powerful eruptions.",
-        "judge_failed": {
-          "true": "The cited snippet does not state that it circles the Pacific Ocean or is famous for powerful eruptions."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon's gravity pulls Earth, creating tides that keep the Moon locked to Earth.",
-        "judge_failed": {
-          "true": "The cited text says tidal forces locked the Moon to Earth, not that tides keep the Moon locked."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon's orbit ranges from 356,400 km at perigee to 406,700 km at apogee.",
-        "judge_failed": {
-          "fits_the_age": "Terms like perigee and apogee are difficult jargon for ages 6 to 12.",
-          "fun": "Dry presentation of technical orbital statistics."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon is about 1.2% the mass of Earth and 3,474 km wide, about a quarter of Earth's diameter.",
-        "judge_failed": {
-          "fun": "Reads like a dry textbook list of dimensions."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon is Earth's only natural satellite.",
-        "judge_failed": {
-          "fun": "Basic textbook definition that is common knowledge."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon's orbital path is elliptical, not a perfect circle.",
-        "judge_failed": {
-          "fun": "Basic textbook definition/orbital property, not particularly engaging or surprising for kids."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon completes one orbit every 29.5 days, called a lunar month.",
-        "judge_failed": {
-          "fun": "Standard calendar and astronomical definition, not particularly engaging or surprising for kids."
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon's gravity is about half that of Mars, making it lighter than many planets.",
-        "judge_failed": {
-          "true": "Conflates gravity with weight ('making it lighter than many planets')."
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The metal element mercury has the lowest boiling point of any metal at standard conditions.",
-        "judge_failed": {
-          "fits_the_age": "The term 'standard conditions' is formal chemistry terminology not intuitive for ages 6-12.",
-          "fun": "Dry chemical property statement."
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The metal element mercury has symbol Hg, from Latin hydrargyrum.",
-        "judge_failed": {
-          "fun": "Dry dictionary/textbook fact about chemical symbols and Latin etymology."
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The metal element mercury is used in thermometers and barometers.",
-        "judge_failed": {
-          "fun": "Dry, standard textbook fact about everyday instrument usage."
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "In Roman mythology, the god Mercury was the son of Maia and Jupiter.",
-        "judge_failed": {
-          "fun": "Basic genealogical fact without surprising or engaging details."
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla first appeared in the 1954 film directed by Ishirō Honda.",
-        "judge_failed": {
-          "fun": "Routine historical/production fact that is not particularly exciting or engaging to share."
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla was created as a metaphor for nuclear weapons after the Hiroshima and Nagasaki bombings.",
-        "judge_failed": {
-          "fits_the_age": "Metaphor for nuclear weapons and atomic bombings is too heavy and complex for younger children (ages 6-8).",
-          "safe": "References nuclear weapons and the atomic bombings of Hiroshima and Nagasaki, which is sensitive/distressing for young children."
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla is a popular icon in comics, novels, and television shows worldwide.",
-        "judge_failed": {
-          "fun": "Generic pop culture trivia that feels mundane rather than surprising."
-        }
-      },
-      {
-        "topic": "Ganesha",
-        "fact_text": "Ganesha is one of the best‑known deities in the Hindu pantheon.",
-        "judge_failed": {
-          "fun": "Too generic and textbook-like to be engaging for a child."
-        }
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "A skyrocket is a firework that propels itself into the sky using its own engine.",
-        "judge_failed": {
-          "true": "The source mentions aerial fireworks having their own propulsion, not using an 'engine'."
-        }
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "Fireworks add noise, light, smoke, and confetti to celebrations.",
-        "judge_failed": {
-          "fun": "States obvious and basic facts about fireworks."
-        }
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "Ground fireworks stay on the ground while aerial fireworks fly into the air.",
-        "judge_failed": {
-          "fun": "Tautological and obvious definition rather than an engaging fact."
-        }
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "A fireworks show combines many devices to create a big outdoor display.",
-        "judge_failed": {
-          "fun": "A plain definition of a fireworks show that offers no surprising information."
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Taurine cattle were domesticated from wild aurochs about 10,500 years ago.",
-        "judge_failed": {
-          "fun": "Dry historical/domestication detail that is not especially engaging for kids."
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Sanga cattle are found primarily in sub‑Saharan Africa.",
-        "judge_failed": {
-          "fun": "Dry geographical distribution fact."
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Cattle pull carts and farm implements as draft animals.",
-        "judge_failed": {
-          "fun": "Basic textbook definition of draft animals."
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Cattle are the most widespread species of the genus Bos.",
-        "judge_failed": {
-          "fits_the_age": "Taxonomic term 'genus Bos' is not intuitive or accessible for young kids.",
-          "fun": "Dry taxonomic definition."
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Cattle are raised for meat, dairy products, and leather.",
-        "judge_failed": {
-          "fun": "Commonplace knowledge about livestock uses."
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Taurine cattle live in Europe, temperate Asia, the Americas, and Australia.",
-        "judge_failed": {
-          "fun": "Dry list of geographic regions."
-        }
-      },
-      {
-        "topic": "Lionel Messi",
-        "fact_text": "Lionel Messi was born on 24 June 1987 in Argentina.",
-        "judge_failed": {
-          "fun": "basic biographical fact like birth date is not inherently surprising or fun"
-        }
-      },
-      {
-        "topic": "Lionel Messi",
-        "fact_text": "Lionel Messi captains Inter Miami in Major League Soccer.",
-        "judge_failed": {
-          "fun": "routine current team affiliation and captaincy is not particularly surprising"
-        }
-      },
-      {
-        "topic": "Lionel Messi",
-        "fact_text": "Lionel Messi was named Laureus World Sportsman of the Year in 2020 and 2023.",
-        "judge_failed": {
-          "fits_the_age": "mentions obscure corporate sports award (Laureus World Sportsman of the Year) not engaging or familiar to 6-12 year olds",
-          "fun": "routine listing of formal industry awards is not engaging or surprising for kids"
-        }
-      },
-      {
-        "topic": "Lionel Messi",
-        "fact_text": "Lionel Messi was ranked the world's highest-paid athlete by Forbes in 2019 and 2022.",
-        "judge_failed": {
-          "fun": "salary rankings are dry financial trivia rather than engaging trivia for young kids"
+          "fun": "textbook geological statement"
         }
       }
     ],
-    "good_facts_thrown_away_examples": [
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon's mass is only 1.2% of Earth's, making it a small satellite planet.",
-        "pipeline_rejection_reasons": [
-          "fun: Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
-        ]
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "In Roman mythology, the god Mercury was often shown holding a caduceus with two snakes.",
-        "pipeline_rejection_reasons": [
-          "true: Number(s) ['2'] in candidate do not appear in cited evidence."
-        ]
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "Fireworks are low explosive devices that light up the sky for fun.",
-        "pipeline_rejection_reasons": [
-          "true: Adds purpose \"for fun\" not in evidence"
-        ]
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Miniature Zebu are kept as pets.",
-        "pipeline_rejection_reasons": [
-          "clear_on_its_own: Does not explicitly name its subject so it cannot stand on its own."
-        ]
-      }
-    ]
+    "good_facts_thrown_away_examples": []
   },
   "cost_analysis": {
     "sample_topics_count": 10,
-    "kept_facts_count": 68,
-    "rejected_candidates_count": 26,
-    "candidates_stopped_by_0_usd_deterministic_precheck": 16,
-    "total_sample_cost_usd": 0.011039,
-    "measured_cost_per_1000_kept_usd": 0.1623,
+    "kept_facts_count": 71,
+    "rejected_candidates_count": 41,
+    "candidates_stopped_by_0_usd_deterministic_precheck": 25,
+    "total_sample_cost_usd": 0.022689,
+    "measured_cost_per_1000_kept_usd": 0.3196,
     "target_cap_per_1000_kept_usd": 0.5,
     "where_the_money_goes_per_1000_kept_usd": {
-      "generator_input_gpt_oss_20b": 0.0245,
-      "generator_visible_output_gpt_oss_20b": 0.0147,
-      "generator_reasoning_tokens_gpt_oss_20b": 0.0028,
-      "verifier_input_gpt_oss_120b": 0.0567,
-      "verifier_visible_output_gpt_oss_120b": 0.0226,
-      "verifier_reasoning_tokens_gpt_oss_120b": 0.041,
+      "generator_input_gpt_oss_20b": 0.0596,
+      "generator_visible_output_gpt_oss_20b": 0.0176,
+      "generator_reasoning_tokens_gpt_oss_20b": 0.0009,
+      "verifier_input_gpt_oss_120b": 0.1364,
+      "verifier_visible_output_gpt_oss_120b": 0.0264,
+      "verifier_reasoning_tokens_gpt_oss_120b": 0.0786,
       "wikimedia_retrieval_and_local_onnx_embeddings": 0.0
     },
     "where_the_money_goes_share_pct": {
-      "generator_stage_pct": 25.9,
-      "verifier_stage_pct": 74.1,
-      "reasoning_tokens_share_of_total_cost_pct": 27.0,
-      "spent_on_kept_candidates_pct": 79.2,
-      "spent_on_rejected_and_thin_overhead_pct": 20.8
+      "generator_stage_pct": 24.4,
+      "verifier_stage_pct": 75.6,
+      "reasoning_tokens_share_of_total_cost_pct": 24.9,
+      "spent_on_kept_candidates_pct": 74.0,
+      "spent_on_rejected_and_thin_overhead_pct": 26.0
     },
-    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.1959,
-    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.0589
+    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.2584,
+    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.0031
   },
   "rejection_breakdown_10_sample_topics": {
-    "true": 6,
-    "clear_on_its_own": 5,
-    "new": 4,
+    "true": 17,
+    "clear_on_its_own": 7,
+    "neutral": 15,
+    "fits_the_age": 2,
     "fun": 1,
-    "neutral": 10,
-    "fits_the_age": 1
+    "new": 1
   },
   "uncached_rerun_comparability": {
     "mode": "Two fresh live uncached passes (Run A vs Run B, temperature=0.0, verifier_batch_size=7, max_output_tokens=3200, dedupe_scope='batch_only')",
@@ -383,37 +188,37 @@
       "octopus",
       "the moon"
     ],
-    "live_tokens_spent": 22264,
-    "live_reasoning_tokens_spent": 4269,
+    "live_tokens_spent": 42698,
+    "live_reasoning_tokens_spent": 4768,
     "live_api_calls": {
       "gpt_oss_20b_generate": 6,
-      "gpt_oss_120b_verify": 10,
-      "total": 16
+      "gpt_oss_120b_verify": 12,
+      "total": 18
     },
     "verifier_incomplete_rejections_count": 0,
-    "total_kept_across_6_runs": 45,
-    "total_paid_equivalent_cost_usd": 0.008817,
-    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.1959,
-    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.137,
-    "cost_delta_per_1000_kept_usd_same_3_topics": 0.0589,
+    "total_kept_across_6_runs": 56,
+    "total_paid_equivalent_cost_usd": 0.014468,
+    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.2584,
+    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.2553,
+    "cost_delta_per_1000_kept_usd_same_3_topics": 0.0031,
     "stays_under_0_50_usd_cap": true,
-    "mean_semantic_overlap_rate": 1.0,
-    "mean_symmetric_semantic_overlap_rate": 0.9744,
+    "mean_semantic_overlap_rate": 0.9667,
+    "mean_symmetric_semantic_overlap_rate": 0.95,
     "per_topic": [
       {
         "topic": "Godzilla",
-        "run_a_kept_count": 6,
-        "run_b_kept_count": 6,
+        "run_a_kept_count": 8,
+        "run_b_kept_count": 8,
         "kept_count_abs_diff": 0,
-        "run_a_rejected_count": 4,
-        "run_b_rejected_count": 4,
+        "run_a_rejected_count": 5,
+        "run_b_rejected_count": 5,
         "run_a_rejection_breakdown": {
-          "true": 1,
-          "neutral": 3
+          "neutral": 5,
+          "fits_the_age": 1
         },
         "run_b_rejection_breakdown": {
-          "true": 1,
-          "neutral": 3
+          "neutral": 5,
+          "fits_the_age": 1
         },
         "semantic_fact_overlap_rate_cos_0_78": 1.0,
         "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
@@ -422,21 +227,22 @@
       },
       {
         "topic": "octopus",
-        "run_a_kept_count": 6,
-        "run_b_kept_count": 7,
-        "kept_count_abs_diff": 1,
-        "run_a_rejected_count": 4,
-        "run_b_rejected_count": 3,
+        "run_a_kept_count": 10,
+        "run_b_kept_count": 10,
+        "kept_count_abs_diff": 0,
+        "run_a_rejected_count": 1,
+        "run_b_rejected_count": 2,
         "run_a_rejection_breakdown": {
-          "true": 4
+          "true": 1
         },
         "run_b_rejection_breakdown": {
-          "true": 3
+          "true": 2,
+          "fun": 1
         },
-        "semantic_fact_overlap_rate_cos_0_78": 1.0,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 0.8571,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.9231,
-        "mean_best_pair_cosine": 1.0
+        "semantic_fact_overlap_rate_cos_0_78": 0.9,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 0.9,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.9,
+        "mean_best_pair_cosine": 0.9366
       },
       {
         "topic": "the moon",
@@ -444,30 +250,31 @@
         "run_b_kept_count": 10,
         "kept_count_abs_diff": 0,
         "run_a_rejected_count": 2,
-        "run_b_rejected_count": 1,
+        "run_b_rejected_count": 3,
         "run_a_rejection_breakdown": {
-          "new": 1,
-          "fun": 1
+          "clear_on_its_own": 1,
+          "true": 1
         },
         "run_b_rejection_breakdown": {
-          "new": 1
+          "true": 2,
+          "clear_on_its_own": 1
         },
         "semantic_fact_overlap_rate_cos_0_78": 1.0,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
-        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
-        "mean_best_pair_cosine": 0.9569
+        "b_to_a_semantic_overlap_rate_cos_0_78": 0.9,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.95,
+        "mean_best_pair_cosine": 0.9816
       }
     ],
     "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
       "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
-      "mean_old_to_run_a_overlap_cos_0_78": 0.8714,
-      "mean_old_to_run_b_overlap_cos_0_78": 0.919,
+      "mean_old_to_run_a_overlap_cos_0_78": 0.9296,
+      "mean_old_to_run_b_overlap_cos_0_78": 0.9667,
       "per_topic": [
         {
           "topic": "Godzilla",
-          "old_ten_topics_kept_count": 6,
-          "run_a_kept_count": 6,
-          "run_b_kept_count": 6,
+          "old_ten_topics_kept_count": 8,
+          "run_a_kept_count": 8,
+          "run_b_kept_count": 8,
           "old_to_run_a_overlap_cos_0_78": 1.0,
           "old_to_run_b_overlap_cos_0_78": 1.0,
           "symmetric_old_vs_run_a_cos_0_78": 1.0,
@@ -475,16 +282,6 @@
         },
         {
           "topic": "octopus",
-          "old_ten_topics_kept_count": 7,
-          "run_a_kept_count": 6,
-          "run_b_kept_count": 7,
-          "old_to_run_a_overlap_cos_0_78": 0.7143,
-          "old_to_run_b_overlap_cos_0_78": 0.8571,
-          "symmetric_old_vs_run_a_cos_0_78": 0.7692,
-          "symmetric_old_vs_run_b_cos_0_78": 0.8571
-        },
-        {
-          "topic": "the moon",
           "old_ten_topics_kept_count": 10,
           "run_a_kept_count": 10,
           "run_b_kept_count": 10,
@@ -492,9 +289,19 @@
           "old_to_run_b_overlap_cos_0_78": 0.9,
           "symmetric_old_vs_run_a_cos_0_78": 0.95,
           "symmetric_old_vs_run_b_cos_0_78": 0.95
+        },
+        {
+          "topic": "the moon",
+          "old_ten_topics_kept_count": 9,
+          "run_a_kept_count": 10,
+          "run_b_kept_count": 10,
+          "old_to_run_a_overlap_cos_0_78": 0.8889,
+          "old_to_run_b_overlap_cos_0_78": 1.0,
+          "symmetric_old_vs_run_a_cos_0_78": 0.8421,
+          "symmetric_old_vs_run_b_cos_0_78": 0.8947
         }
       ]
     }
   },
-  "judge_tokens_used": 34572
+  "judge_tokens_used": 4295
 }

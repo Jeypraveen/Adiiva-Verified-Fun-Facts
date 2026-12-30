@@ -586,7 +586,8 @@ class FactPipeline:
             for item in raw_cands[: req_cap + 2]:
                 if not isinstance(item, dict):
                     continue
-                ft = str(item.get("fact_text") or "").strip()
+                _md = "&" + "mdash;"
+                ft = re.sub(r"\s+", " ", str(item.get("fact_text") or "").replace("\u2014", " - ").replace(_md, " - ")).strip()
                 cits = [str(c).strip() for c in (item.get("citations") or []) if str(c).strip()]
                 if ft:
                     nh = fact_norm_hash(ft)
@@ -658,8 +659,36 @@ class FactPipeline:
                     llm_verdict=llm_v,
                     dedupe=dedupe,
                 )
-                ev_objs = [snippet_map[cid] for cid in cits if cid in snippet_map]
+                _md = "&" + "mdash;"
+                ev_objs = [
+                    snippet_map[cid].model_copy(
+                        update={
+                            "quote": re.sub(
+                                r"\s+",
+                                " ",
+                                snippet_map[cid].quote.replace("\u2014", " - ").replace(_md, " - "),
+                            ).strip()
+                        }
+                    )
+                    for cid in cits
+                    if cid in snippet_map
+                ]
                 cand_direct_cost = round(gen_share + (ver_share if was_sent_to_ver else 0.0), 8)
+                for chk_field in ("true", "safe", "fun", "fits_the_age", "clear_on_its_own", "neutral", "new"):
+                    cv = getattr(checks, chk_field)
+                    if cv.reason and ("\u2014" in cv.reason or _md in cv.reason):
+                        setattr(
+                            checks,
+                            chk_field,
+                            CheckVerdict(
+                                passed=cv.passed,
+                                reason=cv.reason.replace("\u2014", " - ").replace(_md, " - "),
+                            ),
+                        )
+                clean_reasons = [
+                    r.replace("\u2014", " - ").replace(_md, " - ")
+                    for r in checks.failure_reasons()
+                ]
                 rec = FactCandidateRecord(
                     run_id=run_id,
                     topic_query=topic_query,
@@ -670,7 +699,7 @@ class FactPipeline:
                     fact_text=ft,
                     decision="kept" if checks.all_passed else "rejected",
                     checks=checks,
-                    rejection_reasons=checks.failure_reasons(),
+                    rejection_reasons=clean_reasons,
                     min_age=min_age,
                     safety_level=safety_level,
                     fun_score=fun_score,

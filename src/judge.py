@@ -26,15 +26,22 @@ JUDGE_SCHEMA_VERSION = "v2_multisection_strict"
 JUDGE_MAX_OUTPUT_TOKENS = 4096
 
 
+_HTML_MDASH = "&" + "mdash;"
+
+
+def _norm_no_emdash(text: str) -> str:
+    return " ".join((text or "").replace("\u2014", " - ").replace(_HTML_MDASH, " - ").split())
+
+
 def _candidate_judge_key(rec: FactCandidateRecord, article_context: str) -> str:
-    ev_sig = "|".join(f"{e.snippet_id}:{e.revision_or_qid}:{e.quote}" for e in rec.evidence)
+    ev_sig = "|".join(f"{e.snippet_id}:{e.revision_or_qid}:{_norm_no_emdash(e.quote)}" for e in rec.evidence)
     payload = {
         "v": JUDGE_SCHEMA_VERSION,
         "judge": EVAL_JUDGE_MODEL,
         "resolved_topic": rec.resolved_topic,
         "entity_kind": rec.entity_kind,
         "sense_label": rec.sense_label,
-        "fact_text": rec.fact_text,
+        "fact_text": _norm_no_emdash(rec.fact_text),
         "evidence": ev_sig,
         "has_context": bool(article_context),
     }
@@ -187,3 +194,21 @@ def audit_pool_with_batch_resume(
             on_batch_saved(done_cnt, len(pool))
 
     return [dict(saved_verdicts[k]) for k in keys]
+
+
+def lookup_saved_verdicts(
+    *,
+    pool: list[FactCandidateRecord],
+    checkpoint_path: Path,
+    context_by_key: dict[tuple[str, str], str] | None = None,
+) -> tuple[list[dict[str, str] | None], int]:
+    """Return `(saved_verdict_or_None_per_item, tokens_logged)` from an existing checkpoint."""
+    state = _load_checkpoint(checkpoint_path)
+    saved_verdicts: dict[str, dict[str, str]] = state.get("verdicts", {})
+    out: list[dict[str, str] | None] = []
+    for rec in pool:
+        ctx = (context_by_key or {}).get((rec.topic_query, rec.resolved_topic), "")
+        k = _candidate_judge_key(rec, ctx)
+        v = saved_verdicts.get(k)
+        out.append(dict(v) if isinstance(v, dict) else None)
+    return out, int(state.get("tokens_logged", 0))

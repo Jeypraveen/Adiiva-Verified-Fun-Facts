@@ -109,7 +109,7 @@ class LLMClient:
         self.settings = settings
         self.cache = cache or DiskCache(settings.cache_dir, enabled=True)
         self.max_retries = max_retries
-        self._client = http_client or httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0))
+        self._client = http_client or httpx.Client(timeout=httpx.Timeout(140.0, connect=10.0))
         self._owns_client = http_client is None
         # Track per-model remaining tokens/min reported by Groq headers
         self._groq_remaining_tpm: dict[str, int] = {}
@@ -544,8 +544,9 @@ class LLMClient:
                         error_type=last_err,
                     )
                 )
-                if attempt < effective_retries:
-                    time.sleep(min(30.0, (2 ** attempt) + random.uniform(0.5, 1.5)))
+                retry_cap = 2 if isinstance(exc, httpx.TimeoutException) else effective_retries
+                if attempt < retry_cap:
+                    time.sleep(min(20.0, (2 ** attempt) + random.uniform(0.5, 1.5)))
                     continue
                 raise RuntimeError(f"Gemini request failed: {self._scrub(str(exc))}") from None
 

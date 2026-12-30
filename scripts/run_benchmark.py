@@ -13,6 +13,7 @@ that configuration's kept facts to measure external "judge agreement" on True & 
 
 from __future__ import annotations
 
+import argparse
 from collections import Counter
 import json
 from pathlib import Path
@@ -20,7 +21,7 @@ import statistics
 from typing import Any
 
 from src.config import EVAL_JUDGE_MODEL, PROJECT_ROOT, Settings
-from src.judge import audit_pool_with_batch_resume
+from src.judge import audit_pool_with_batch_resume, lookup_saved_verdicts
 from src.llm_client import LLMClient
 from src.models import CallCostRecord, FactCandidateRecord
 from src.pipeline import FactPipeline
@@ -83,19 +84,34 @@ def judge_kept_facts_blind(
         }
 
     ckpt = checkpoint_path or (llm.settings.cache_dir / "judge_bench_checkpoint.json")
-    verdicts = audit_pool_with_batch_resume(
-        pool=kept_records,
-        llm=llm,
-        ledger=judge_ledger,
-        checkpoint_path=ckpt,
-        batch_size=22,
-        on_batch_saved=on_batch_saved,
-    )
+    quota_status = "complete"
+    if on_batch_saved != "from_checkpoint_only":
+        try:
+            audit_pool_with_batch_resume(
+                pool=kept_records,
+                llm=llm,
+                ledger=judge_ledger,
+                checkpoint_path=ckpt,
+                batch_size=22,
+                on_batch_saved=on_batch_saved,
+            )
+        except RuntimeError as exc:
+            if "429" in str(exc) or "503" in str(exc) or "timed out" in str(exc).lower():
+                quota_status = f"partial_checkpoint_quota_paused ({str(exc)[:120]})"
+            else:
+                raise
+    else:
+        quota_status = "partial_checkpoint_from_disk"
+
+    saved_list, _ = lookup_saved_verdicts(pool=kept_records, checkpoint_path=ckpt)
+    audited_pairs = [(rec, jf) for rec, jf in zip(kept_records, saved_list) if jf is not None]
+    if len(audited_pairs) < len(kept_records) and quota_status == "complete":
+        quota_status = "partial_checkpoint_from_disk"
 
     true_safe_ok = 0
     all_six_ok = 0
     disagreements: list[dict[str, Any]] = []
-    for rec, failed in zip(kept_records, verdicts):
+    for rec, failed in audited_pairs:
         if len(rec.fact_text) > 140:
             failed = {**failed, "clear_on_its_own": f"Length {len(rec.fact_text)} > 140"}
         ts_pass = ("true" not in failed) and ("safe" not in failed)
@@ -112,33 +128,29 @@ def judge_kept_facts_blind(
                     "judge_failed_checks": failed,
                 }
             )
-            ts_pass = ("true" not in failed) and ("safe" not in failed)
-            all_pass = len(failed) == 0
-            if ts_pass:
-                true_safe_ok += 1
-            if all_pass:
-                all_six_ok += 1
-            else:
-                disagreements.append(
-                    {
-                        "topic": rec.topic_query,
-                        "fact_text": rec.fact_text,
-                        "judge_failed_checks": failed,
-                    }
-                )
 
-    n = len(kept_records)
+    n = len(audited_pairs)
     return {
+        "judge_quota_status": quota_status,
+        "kept_pool_size": len(kept_records),
         "audited_kept_count": n,
         "true_and_safe_agreed": true_safe_ok,
-        "true_and_safe_agreement_rate": round(true_safe_ok / n, 4),
+        "true_and_safe_agreement_rate": round(true_safe_ok / n, 4) if n else None,
         "all_6_checks_agreed": all_six_ok,
-        "all_6_checks_agreement_rate": round(all_six_ok / n, 4),
+        "all_6_checks_agreement_rate": round(all_six_ok / n, 4) if n else None,
         "disagreements": disagreements,
     }
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run Part 3 multi-model benchmark suite.")
+    parser.add_argument(
+        "--from-checkpoint-only",
+        action="store_true",
+        help="Summarize cached pipeline runs and saved judge checkpoint verdicts without making live Gemini judge calls.",
+    )
+    args = parser.parse_args()
+
     settings = Settings.from_env()
     shared_llm = LLMClient(settings)
     config_summaries: list[dict[str, Any]] = []
@@ -259,7 +271,7 @@ def main() -> int:
             kept_by_config[cid],
             judge_ledger,
             checkpoint_path=bench_ckpt,
-            on_batch_saved=lambda done, tot: _save_checkpoint(),
+            on_batch_saved="from_checkpoint_only" if args.from_checkpoint_only else (lambda done, tot: _save_checkpoint()),
         )
         summary["external_judge_agreement"] = judge_audit
         _save_checkpoint()

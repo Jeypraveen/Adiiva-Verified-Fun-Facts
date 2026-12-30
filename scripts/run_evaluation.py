@@ -23,7 +23,7 @@ from src.cache import DiskCache
 from src.checks import LazyEmbedder, cosine_sim
 from src.config import EVAL_JUDGE_MODEL, PROJECT_ROOT, Settings
 from src.evidence import EvidenceRetriever
-from src.judge import audit_pool_with_batch_resume
+from src.judge import audit_pool_with_batch_resume, lookup_saved_verdicts
 from src.llm_client import LLMClient
 from src.models import CallCostRecord, FactCandidateRecord
 from src.pipeline import FactPipeline
@@ -44,7 +44,8 @@ def evaluate_precision_and_recall_via_judge(
     llm: LLMClient,
     ledger: list[CallCostRecord],
     checkpoint_path: Path | None = None,
-) -> dict[str, Any]:
+    from_checkpoint_only: bool = False,
+) -> tuple[dict[str, Any], int]:
     """Audit all kept and real rejected candidates with external judge gemini-3.8-flash."""
     # Map (topic_query, resolved_topic) -> full retrieved snippets for context
     sense_context_cache: dict[tuple[str, str], str] = {}
@@ -55,8 +56,8 @@ def evaluate_precision_and_recall_via_judge(
             matched = next((s for s in senses if s.canonical_title == rec.resolved_topic), None)
             if matched is None and senses:
                 matched = senses[0]
-            lead_quotes = " | ".join(f"[{s.snippet_id}] {s.quote}" for s in (matched.snippets[:12] if matched else []))
-            sense_context_cache[key] = lead_quotes
+            lead_quotes = " | ".join(f"[{s.snippet_id}] {s.quote}" for s in (matched.snippets[:3] if matched else []))
+            sense_context_cache[key] = lead_quotes[:380]
 
     kept_recs = [r for r in records if r.decision == "kept"]
     rej_recs = [r for r in records if r.decision == "rejected"]
@@ -76,22 +77,46 @@ def evaluate_precision_and_recall_via_judge(
     ]
 
     ckpt = checkpoint_path or (llm.settings.cache_dir / "judge_eval_checkpoint.json")
-    kept_judge = audit_pool_with_batch_resume(
+    quota_status = "complete"
+    if not from_checkpoint_only:
+        try:
+            audit_pool_with_batch_resume(
+                pool=kept_recs,
+                llm=llm,
+                ledger=ledger,
+                checkpoint_path=ckpt,
+                batch_size=14,
+                context_by_key=sense_context_cache,
+            )
+            audit_pool_with_batch_resume(
+                pool=rej_content_recs,
+                llm=llm,
+                ledger=ledger,
+                checkpoint_path=ckpt,
+                batch_size=14,
+                context_by_key=sense_context_cache,
+            )
+        except RuntimeError as exc:
+            if "429" in str(exc) or "503" in str(exc) or "timed out" in str(exc).lower():
+                quota_status = f"partial_checkpoint_quota_paused ({str(exc)[:120]})"
+            else:
+                raise
+
+    kept_saved, ckpt_tokens = lookup_saved_verdicts(
         pool=kept_recs,
-        llm=llm,
-        ledger=ledger,
         checkpoint_path=ckpt,
-        batch_size=14,
         context_by_key=sense_context_cache,
     )
-    rej_judge = audit_pool_with_batch_resume(
+    rej_saved, _ = lookup_saved_verdicts(
         pool=rej_content_recs,
-        llm=llm,
-        ledger=ledger,
         checkpoint_path=ckpt,
-        batch_size=14,
         context_by_key=sense_context_cache,
     )
+    audited_kept_pairs = [(rec, jf) for rec, jf in zip(kept_recs, kept_saved) if jf is not None]
+    audited_rej_pairs = [(rec, jf) for rec, jf in zip(rej_content_recs, rej_saved) if jf is not None]
+    if len(audited_kept_pairs) < len(kept_recs) or len(audited_rej_pairs) < len(rej_content_recs):
+        if quota_status == "complete":
+            quota_status = "partial_checkpoint_from_disk"
 
     tp_true_safe = 0
     fp_true_safe_list: list[dict[str, Any]] = []
@@ -99,14 +124,13 @@ def evaluate_precision_and_recall_via_judge(
     fp_any_check_list: list[dict[str, Any]] = []
     fun_score_vs_judge: dict[int, dict[str, int]] = {}
 
-    for rec, j_fail in zip(kept_recs, kept_judge):
+    for rec, j_fail in audited_kept_pairs:
         bucket = fun_score_vs_judge.setdefault(int(rec.fun_score), {"kept_count": 0, "judge_fun_passed": 0, "judge_fun_failed": 0})
         bucket["kept_count"] += 1
         if "fun" in j_fail:
             bucket["judge_fun_failed"] += 1
         else:
             bucket["judge_fun_passed"] += 1
-        # Enforce objective length check alongside judge
         if len(rec.fact_text) > 140:
             j_fail["clear_on_its_own"] = f"Length {len(rec.fact_text)} > 140"
         ts_ok = ("true" not in j_fail) and ("safe" not in j_fail)
@@ -125,7 +149,7 @@ def evaluate_precision_and_recall_via_judge(
 
     fn_good_thrown_away: list[dict[str, Any]] = []
     tn_agreed_rejections = 0
-    for rec, j_fail in zip(rej_content_recs, rej_judge):
+    for rec, j_fail in audited_rej_pairs:
         if len(rec.fact_text) > 140:
             j_fail["clear_on_its_own"] = f"Length {len(rec.fact_text)} > 140"
         if not j_fail:
@@ -139,37 +163,45 @@ def evaluate_precision_and_recall_via_judge(
         else:
             tn_agreed_rejections += 1
 
-    n_kept = len(kept_recs)
+    n_kept_total = len(kept_recs)
+    n_kept_audited = len(audited_kept_pairs)
+    n_rej_audited = len(audited_rej_pairs)
     fn_cnt = len(fn_good_thrown_away)
-    precision_true_safe = round(tp_true_safe / max(1, n_kept), 4)
-    precision_all_6 = round(tp_all_6 / max(1, n_kept), 4)
-    recall_all_6 = round(tp_all_6 / max(1, tp_all_6 + fn_cnt), 4)
+    precision_true_safe = round(tp_true_safe / n_kept_audited, 4) if n_kept_audited else None
+    precision_all_6 = round(tp_all_6 / n_kept_audited, 4) if n_kept_audited else None
+    recall_all_6 = round(tp_all_6 / max(1, tp_all_6 + fn_cnt), 4) if n_rej_audited else None
 
-    return {
-        "evaluation_method": f"Blind external cross-provider judge agreement ({EVAL_JUDGE_MODEL}, never used in pipeline)",
-        "epistemic_label": "judge_agreement (not human-labelled ground truth)",
-        "kept_pool_size": n_kept,
-        "rejected_pool_total": len(rej_recs),
-        "rejected_near_duplicates_excluded_from_content_recall": len(rej_recs) - len(rej_content_recs),
-        "rejected_content_pool_audited": len(rej_content_recs),
-        "kept_true_and_safe_agreed_count": tp_true_safe,
-        "judge_agreement_precision_true_and_safe": precision_true_safe,
-        "kept_all_6_checks_agreed_count": tp_all_6,
-        "judge_agreement_precision_all_checks": precision_all_6,
-        "good_facts_thrown_away_count_fn": fn_cnt,
-        "agreed_content_rejections_tn": tn_agreed_rejections,
-        "judge_agreement_recall_all_checks": recall_all_6,
-        "fun_score_distribution_vs_judge": {
-            str(score): {
-                **stats,
-                "judge_fun_pass_rate": round(stats["judge_fun_passed"] / max(1, stats["kept_count"]), 4),
-            }
-            for score, stats in sorted(fun_score_vs_judge.items())
+    return (
+        {
+            "evaluation_method": f"Blind external cross-provider judge agreement ({EVAL_JUDGE_MODEL}, never used in pipeline)",
+            "epistemic_label": "judge_agreement (not human-labelled ground truth)",
+            "judge_quota_status": quota_status,
+            "kept_pool_size": n_kept_total,
+            "audited_kept_count": n_kept_audited,
+            "rejected_pool_total": len(rej_recs),
+            "rejected_near_duplicates_excluded_from_content_recall": len(rej_recs) - len(rej_content_recs),
+            "rejected_content_pool_total": len(rej_content_recs),
+            "rejected_content_pool_audited": n_rej_audited,
+            "kept_true_and_safe_agreed_count": tp_true_safe,
+            "judge_agreement_precision_true_and_safe": precision_true_safe,
+            "kept_all_6_checks_agreed_count": tp_all_6,
+            "judge_agreement_precision_all_checks": precision_all_6,
+            "good_facts_thrown_away_count_fn": fn_cnt,
+            "agreed_content_rejections_tn": tn_agreed_rejections,
+            "judge_agreement_recall_all_checks": recall_all_6,
+            "fun_score_distribution_vs_judge": {
+                str(score): {
+                    **stats,
+                    "judge_fun_pass_rate": round(stats["judge_fun_passed"] / max(1, stats["kept_count"]), 4),
+                }
+                for score, stats in sorted(fun_score_vs_judge.items())
+            },
+            "kept_true_safe_disagreements": fp_true_safe_list,
+            "kept_any_check_disagreements": fp_any_check_list,
+            "good_facts_thrown_away_examples": fn_good_thrown_away,
         },
-        "kept_true_safe_disagreements": fp_true_safe_list,
-        "kept_any_check_disagreements": fp_any_check_list,
-        "good_facts_thrown_away_examples": fn_good_thrown_away,
-    }
+        max(ckpt_tokens, sum(c.total_tokens for c in ledger)),
+    )
 
 
 def compute_cost_breakdown(settings: Settings, records: list[FactCandidateRecord]) -> dict[str, Any]:
@@ -457,6 +489,16 @@ def main() -> int:
         action="store_true",
         help="Re-measure only live uncached Run A vs Run B comparability without re-calling the external Gemini judge.",
     )
+    parser.add_argument(
+        "--judge-only",
+        action="store_true",
+        help="Resume or finalize only the external Gemini judge pass while preserving existing cost & uncached rerun data.",
+    )
+    parser.add_argument(
+        "--from-checkpoint-only",
+        action="store_true",
+        help="Summarize saved judge checkpoint verdicts without making live Gemini calls.",
+    )
     args = parser.parse_args()
 
     settings = Settings.from_env()
@@ -490,33 +532,49 @@ def main() -> int:
         )
         return 0
 
+    if (args.judge_only or args.from_checkpoint_only) and out_path.exists():
+        payload = json.loads(out_path.read_text(encoding="utf-8"))
+        cache = DiskCache(settings.cache_dir, enabled=True)
+        retriever = EvidenceRetriever(cache=cache)
+        llm = LLMClient(settings, cache=cache)
+        judge_ledger: list[CallCostRecord] = []
+        pr_eval, judge_tok = evaluate_precision_and_recall_via_judge(
+            records,
+            retriever,
+            llm,
+            judge_ledger,
+            from_checkpoint_only=args.from_checkpoint_only,
+        )
+        payload["precision_and_recall_judge_agreement"] = pr_eval
+        payload["judge_tokens_used"] = judge_tok
+        out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(
+            f"Updated {out_path} judge summary: status={pr_eval['judge_quota_status']}, "
+            f"audited_kept={pr_eval['audited_kept_count']}/{pr_eval['kept_pool_size']}, "
+            f"true_safe={pr_eval['judge_agreement_precision_true_and_safe']}"
+        )
+        llm.close()
+        retriever.close()
+        return 0
+
     cache = DiskCache(settings.cache_dir, enabled=True)
     retriever = EvidenceRetriever(cache=cache)
     llm = LLMClient(settings, cache=cache)
     judge_ledger: list[CallCostRecord] = []
 
-    print("=== 1. RUNNING EXTERNAL JUDGE AGREEMENT (gemini-3.8-flash) ON 94 REAL CANDIDATES ===")
-    pr_eval = evaluate_precision_and_recall_via_judge(records, retriever, llm, judge_ledger)
-    print(
-        f"  Kept True+Safe Agreement (Precision): {pr_eval['judge_agreement_precision_true_and_safe']} "
-        f"({pr_eval['kept_true_and_safe_agreed_count']}/{pr_eval['kept_pool_size']})"
-    )
-    print(
-        f"  Kept All-6-Checks Agreement:          {pr_eval['judge_agreement_precision_all_checks']} "
-        f"({pr_eval['kept_all_6_checks_agreed_count']}/{pr_eval['kept_pool_size']})"
-    )
-    print(
-        f"  Good Facts Thrown Away (FN):          {pr_eval['good_facts_thrown_away_count_fn']}/"
-        f"{pr_eval['rejected_content_pool_audited']} content rejections -> Recall={pr_eval['judge_agreement_recall_all_checks']}"
-    )
-
-    print("\n=== 2. COMPUTING STAGE-BY-STAGE COST BREAKDOWN ===")
+    print("=== 1. COMPUTING STAGE-BY-STAGE COST BREAKDOWN ===")
     cost_eval = compute_cost_breakdown(settings, records)
-    print(f"  Cost per 1,000 kept facts: ${cost_eval['measured_cost_per_1000_kept_usd']}")
+    print(f"  Cost per 1,000 kept facts: ${cost_eval['measured_cost_per_1000_kept_usd']}", flush=True)
 
-    print("\n=== 3. MEASURING LIVE UNCACHED RERUN COMPARABILITY (3 TOPICS) ===")
+    print("\n=== 2. MEASURING LIVE UNCACHED RERUN COMPARABILITY (RUN A vs RUN B, 3 TOPICS) ===", flush=True)
     rerun_eval = measure_uncached_rerun_comparability(settings, records)
-    print(f"  Mean semantic overlap rate: {rerun_eval['mean_semantic_overlap_rate']}")
+    cost_eval["fix1_chunked_verifier_rerun_cost_per_1000_kept_usd"] = rerun_eval[
+        "measured_cost_per_1000_kept_usd_fix1_reruns"
+    ]
+    cost_eval["fix1_same_3_topics_cost_delta_per_1000_kept_usd"] = rerun_eval[
+        "cost_delta_per_1000_kept_usd_same_3_topics"
+    ]
+    print(f"  Mean semantic overlap rate: {rerun_eval['mean_semantic_overlap_rate']} (sym={rerun_eval['mean_symmetric_semantic_overlap_rate']})", flush=True)
 
     rej_reasons = Counter()
     for r in records:
@@ -525,12 +583,37 @@ def main() -> int:
                 if not getattr(r.checks, k).passed:
                     rej_reasons[k] += 1
 
+    # Save checkpoint of cost + rerun comparability before starting external Gemini judge
+    partial_payload = {
+        "precision_and_recall_judge_agreement": None,
+        "cost_analysis": cost_eval,
+        "rejection_breakdown_10_sample_topics": dict(rej_reasons),
+        "uncached_rerun_comparability": rerun_eval,
+        "judge_tokens_used": 0,
+    }
+    out_path.write_text(json.dumps(partial_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    print("\n=== 3. RUNNING EXTERNAL JUDGE AGREEMENT (gemini-3.8-flash) ON ALL SAMPLE CANDIDATES ===", flush=True)
+    pr_eval, judge_tok = evaluate_precision_and_recall_via_judge(records, retriever, llm, judge_ledger)
+    print(
+        f"  Kept True+Safe Agreement (Precision): {pr_eval['judge_agreement_precision_true_and_safe']} "
+        f"({pr_eval['kept_true_and_safe_agreed_count']}/{pr_eval['audited_kept_count']} audited of {pr_eval['kept_pool_size']})"
+    )
+    print(
+        f"  Kept All-6-Checks Agreement:          {pr_eval['judge_agreement_precision_all_checks']} "
+        f"({pr_eval['kept_all_6_checks_agreed_count']}/{pr_eval['audited_kept_count']} audited)"
+    )
+    print(
+        f"  Good Facts Thrown Away (FN):          {pr_eval['good_facts_thrown_away_count_fn']}/"
+        f"{pr_eval['rejected_content_pool_audited']} audited rejections -> Recall={pr_eval['judge_agreement_recall_all_checks']}"
+    )
+
     payload = {
         "precision_and_recall_judge_agreement": pr_eval,
         "cost_analysis": cost_eval,
         "rejection_breakdown_10_sample_topics": dict(rej_reasons),
         "uncached_rerun_comparability": rerun_eval,
-        "judge_tokens_used": sum(c.total_tokens for c in judge_ledger),
+        "judge_tokens_used": judge_tok,
     }
     out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"\nSaved evaluation results to {out_path}")
