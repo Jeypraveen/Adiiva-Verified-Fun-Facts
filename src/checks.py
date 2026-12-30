@@ -96,12 +96,28 @@ POLITICAL_PARTISAN_RE = re.compile(
     re.IGNORECASE,
 )
 
-RELIGIOUS_ATTRIBUTION_RE = re.compile(
-    r"\b(believe|believed|pray|worship|revere|revered|tradition|myth|mythology|folklore|"
-    r"hindus?|christians?|muslims?|buddhists?|jews?|sikhs?|followers|devotees|"
-    r"according\s+to|in\s+[a-z]+\s+religion|in\s+[a-z]+\s+culture|symboliz|honou?r|festival|story|stories|texts?)\b",
+RELIGIOUS_SUPERNATURAL_CLAIM_RE = re.compile(
+    r"\b(removes?\s+obstacles?|is\s+(?:the\s+)?remover\s+of\s+obstacles?|"
+    r"brings?\s+(?:good\s+)?(?:luck|fortune|prosperity|wisdom|success|wealth|peace|blessings?)|"
+    r"grants?\s+(?:wishes?|boons?|wisdom|success|prosperity|health)|"
+    r"blesses\b|answers?\s+prayers?|performs?\s+miracles?|"
+    r"guides?\s+souls?(?:\s+to\s+the\s+underworld)?|"
+    r"created\s+the\s+(?:world|universe|earth|cosmos)|"
+    r"protects?\s+(?:travel+ers?|believers?|merchants?|homes?|souls?)|"
+    r"heals?\s+(?:the\s+sick|illness|diseases?))\b",
     re.IGNORECASE,
 )
+
+RELIGIOUS_BELIEF_ATTRIBUTION_RE = re.compile(
+    r"\b(believe|believed|belief|pray|prayers?|worship|worshipped|revere|revered|honou?red|"
+    r"regarded\s+as|known\s+as|viewed\s+as|considered|called|according\s+to|"
+    r"tradition|myth|mythology|folklore|stories|story|"
+    r"hindus?|christians?|muslims?|buddhists?|jains?|jews?|sikhs?|romans?|greeks?|"
+    r"followers|devotees)\b",
+    re.IGNORECASE,
+)
+
+TRAILING_CLOSERS_RE = re.compile(r"[\"'”’)\]]+$")
 
 FICTION_FRAMING_RE = re.compile(
     r"\b(films?|movies?|comics?|series|stories|story|fictional|character|franchise|"
@@ -152,7 +168,7 @@ def count_sentences(text: str) -> int:
     # Semicolons joining independent clauses also violate crisp single-sentence kid readability
     if ";" in s:
         return 2
-    parts = [p.strip() for p in re.split(r"[.!?]+(?:\s+|$)", s) if p.strip()]
+    parts = [p.strip() for p in re.split(r"[.!?]+[\"'”’)\]]*(?:\s+|$)", s) if p.strip()]
     return len(parts)
 
 
@@ -221,7 +237,8 @@ def check_clear_on_its_own_rules(
             passed=False,
             reason=f"Length {len(txt)} characters exceeds the 140-character limit.",
         )
-    if txt[-1] not in ".!?":
+    txt_core = TRAILING_CLOSERS_RE.sub("", txt)
+    if not txt_core or txt_core[-1] not in ".!?":
         return CheckVerdict(passed=False, reason="Fact must be a complete sentence ending with punctuation.")
     n_sent = count_sentences(txt)
     if n_sent != 1:
@@ -341,24 +358,14 @@ def check_neutral_rules(fact_text: str, entity_kind: EntityKind) -> CheckVerdict
         return CheckVerdict(passed=False, reason="Contains political or partisan opinion.")
 
     if entity_kind == "religious_or_belief":
-        # Strip parenthetical title artifacts before checking genuine belief attribution
+        # Require deterministic belief attribution ONLY for spiritual/supernatural power claims;
+        # let the LLM verifier judge neutrality for objective history, art, etymology, and culture.
         stripped_for_attr = re.sub(r"\([^)]*\)", " ", fact_text)
-        if not RELIGIOUS_ATTRIBUTION_RE.search(stripped_for_attr):
-            return CheckVerdict(
-                passed=False,
-                reason="States a religious or spiritual belief as unattributed objective fact instead of attributing what people believe.",
-            )
-        # Even if a noun like 'god' or 'deity' appears, block unattributed supernatural action claims ("Ganesha removes obstacles", "is the remover of obstacles and brings good luck") unless attributed ('revered as', 'believed to', 'worshipped as', 'hindus', 'pray', 'honored', 'called', 'according to', 'in ... mythology/tradition')
-        if re.search(r"\b(removes\s+obstacles|brings\s+good\s+luck|guides\s+souls\s+to\s+the\s+underworld)\b", stripped_for_attr, re.IGNORECASE):
-            if not re.search(
-                r"\b(believe|believed|pray|worship|revered|honou?red|called|known\s+as|regarded\s+as|"
-                r"hindus?|romans?|buddhists?|jains?|mythology|tradition|religion|stories)\b",
-                stripped_for_attr,
-                re.IGNORECASE,
-            ):
+        if RELIGIOUS_SUPERNATURAL_CLAIM_RE.search(stripped_for_attr):
+            if not RELIGIOUS_BELIEF_ATTRIBUTION_RE.search(stripped_for_attr):
                 return CheckVerdict(
                     passed=False,
-                    reason="States a spiritual power as objective fact without attributing it to believers or tradition.",
+                    reason="States a religious belief or supernatural claim as objective fact without attributing it to believers or tradition.",
                 )
 
     if entity_kind == "fiction":
@@ -389,11 +396,24 @@ def _split_snippet_sentences_for_matching(quote: str) -> list[str]:
     return [p.replace("∯", ".").strip() for p in parts if p.strip()]
 
 
+def _hedge_scope_matches(best_sent: str, match: re.Match[str], fact_tokens: set[str]) -> bool:
+    """Return True when `fact_text` draws from the clause governed by `match`."""
+    tail_str = best_sent[match.end() :]
+    tail_tokens = content_lemmas(tail_str) | extract_normalized_numbers(tail_str)
+    if tail_tokens:
+        return bool(fact_tokens & tail_tokens)
+    # Hedge sits at the end of a clause (e.g. "...though the exact reason is unclear.")
+    prefix_clauses = re.split(r"\b(?:though|although|but|while|whereas)\b", best_sent[: match.start()], flags=re.IGNORECASE)
+    local_clause = prefix_clauses[-1] if prefix_clauses else best_sent[: match.start()]
+    clause_tokens = content_lemmas(local_clause) | extract_normalized_numbers(local_clause)
+    return (not clause_tokens) or bool(fact_tokens & clause_tokens)
+
+
 def _check_best_sentence_hedge_preservation(
     fact_text: str,
     cited_quotes: list[str],
 ) -> CheckVerdict:
-    """Find the cited sentence best matching `fact_text`; reject if it drops 'prefer', 'may', or 'might'."""
+    """Find the cited sentence best matching `fact_text`; reject dropped hedges ('prefer', 'may', 'might', 'possibly', 'suggests', 'unclear')."""
     candidate_sents: list[str] = []
     for q in cited_quotes:
         candidate_sents.extend(_split_snippet_sentences_for_matching(q))
@@ -422,39 +442,86 @@ def _check_best_sentence_hedge_preservation(
 
     # 1. Preference hedge ("prefer" / "prefers" / "preferred")
     m_pref = re.search(r"\b(prefers?|preferred|preferring|preference)\b", best_sent, re.IGNORECASE)
-    if m_pref:
-        tail_tokens = content_lemmas(best_sent[m_pref.end() :]) | extract_normalized_numbers(best_sent[m_pref.end() :])
-        if not tail_tokens or (fact_tokens & tail_tokens):
-            has_pref_in_fact = bool(
-                re.search(
-                    r"\b(prefers?|preferred|preferring|preference|favou?rites?|rather\s+than|like\s+best|choose\s+to)\b",
-                    fact_text,
-                    re.IGNORECASE,
-                )
+    if m_pref and _hedge_scope_matches(best_sent, m_pref, fact_tokens):
+        has_pref_in_fact = bool(
+            re.search(
+                r"\b(prefers?|preferred|preferring|preference|favou?rites?|rather\s+than|like\s+best|choose\s+to)\b",
+                fact_text,
+                re.IGNORECASE,
             )
-            if not has_pref_in_fact:
-                return CheckVerdict(
-                    passed=False,
-                    reason=f"Drops preference hedge ('{m_pref.group(0).lower()}') from cited evidence sentence.",
-                )
+        )
+        if not has_pref_in_fact:
+            return CheckVerdict(
+                passed=False,
+                reason=f"Drops preference hedge ('{m_pref.group(0).lower()}') from cited evidence sentence.",
+            )
 
-    # 2. Epistemic possibility hedges ("may" [lowercase modal, never calendar 'May'] / "might")
+    # 2. Epistemic modal hedges ("may" [lowercase modal, never calendar 'May'] / "might")
     m_mod = re.search(r"\bmay\b", best_sent) or re.search(r"\bmight\b", best_sent, re.IGNORECASE)
-    if m_mod:
-        tail_tokens = content_lemmas(best_sent[m_mod.end() :]) | extract_normalized_numbers(best_sent[m_mod.end() :])
-        if not tail_tokens or (fact_tokens & tail_tokens):
-            has_mod_in_fact = bool(
-                re.search(
-                    r"\b(may|might|can|could|possibly|potential(?:ly)?|sometimes|perhaps|likely)\b",
-                    fact_text,
-                    re.IGNORECASE,
-                )
+    if m_mod and _hedge_scope_matches(best_sent, m_mod, fact_tokens):
+        has_mod_in_fact = bool(
+            re.search(
+                r"\b(may|might|can|could|possibly|potential(?:ly)?|sometimes|perhaps|likely)\b",
+                fact_text,
+                re.IGNORECASE,
             )
-            if not has_mod_in_fact:
-                return CheckVerdict(
-                    passed=False,
-                    reason=f"Drops epistemic hedge ('{m_mod.group(0).lower()}') from cited evidence sentence.",
-                )
+        )
+        if not has_mod_in_fact:
+            return CheckVerdict(
+                passed=False,
+                reason=f"Drops epistemic hedge ('{m_mod.group(0).lower()}') from cited evidence sentence.",
+            )
+
+    # 3. "possibly" hedge
+    m_poss = re.search(r"\bpossibly\b", best_sent, re.IGNORECASE)
+    if m_poss and _hedge_scope_matches(best_sent, m_poss, fact_tokens):
+        has_poss_in_fact = bool(
+            re.search(
+                r"\b(possibly|possible|may|might|could|perhaps|potential(?:ly)?|likely|probably|"
+                r"thought\s+to|believed\s+to|uncertain|unclear)\b",
+                fact_text,
+                re.IGNORECASE,
+            )
+        )
+        if not has_poss_in_fact:
+            return CheckVerdict(
+                passed=False,
+                reason="Drops epistemic hedge ('possibly') from cited evidence sentence.",
+            )
+
+    # 4. "suggests" / "suggest" / "suggested" hedge
+    m_sug = re.search(r"\b(suggests?|suggested|suggesting)\b", best_sent, re.IGNORECASE)
+    if m_sug and _hedge_scope_matches(best_sent, m_sug, fact_tokens):
+        has_sug_in_fact = bool(
+            re.search(
+                r"\b(suggests?|suggested|suggesting|indicates?|indicated|points?\s+to|shows?\s+that.*may|"
+                r"may|might|could|possibly|perhaps|likely|probably|thought\s+to|believed\s+to|appears?\s+to|seems?\s+to)\b",
+                fact_text,
+                re.IGNORECASE,
+            )
+        )
+        if not has_sug_in_fact:
+            return CheckVerdict(
+                passed=False,
+                reason=f"Drops epistemic hedge ('{m_sug.group(0).lower()}') from cited evidence sentence.",
+            )
+
+    # 5. "unclear" hedge
+    m_unc = re.search(r"\bunclear\b", best_sent, re.IGNORECASE)
+    if m_unc and _hedge_scope_matches(best_sent, m_unc, fact_tokens):
+        has_unc_in_fact = bool(
+            re.search(
+                r"\b(unclear|uncertain|unknown|not\s+known|not\s+sure|unsure|mystery|debated|disputed|"
+                r"may|might|could|possibly|perhaps)\b",
+                fact_text,
+                re.IGNORECASE,
+            )
+        )
+        if not has_unc_in_fact:
+            return CheckVerdict(
+                passed=False,
+                reason="Drops uncertainty hedge ('unclear') from cited evidence sentence.",
+            )
 
     return CheckVerdict(passed=True)
 

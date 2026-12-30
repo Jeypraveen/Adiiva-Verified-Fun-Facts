@@ -730,3 +730,138 @@ def test_best_sentence_hedge_preservation_check_and_verifier_context_rule() -> N
         [{"fact_text": "A crackle firework makes popping sounds.", "citations": ["S1"]}],
     )
     assert "adding the topic name for standalone context" in vp
+
+
+def test_final_freeze_religious_punctuation_hedges_and_verifier_rules() -> None:
+    from src.checks import (
+        check_clear_on_its_own_rules,
+        check_neutral_rules,
+        check_true_citation_rules,
+        count_sentences,
+    )
+    from src.models import ResolvedTopicSense
+    from src.pipeline import build_verifier_prompt
+
+    # 1. Religious topics: belief/supernatural claims require attribution; history, art, and culture go to verifier
+    assert check_neutral_rules("Ganesha removes obstacles.", "religious_or_belief").passed is False
+    assert check_neutral_rules("Ganesha grants wishes and brings prosperity.", "religious_or_belief").passed is False
+    assert check_neutral_rules("Many Hindus pray to Ganesha before starting something new.", "religious_or_belief").passed is True
+    assert check_neutral_rules(
+        "Statues of Ganesha in Indian art often show him holding a bowl of sweet modak dumplings.",
+        "religious_or_belief",
+    ).passed is True
+    assert check_neutral_rules(
+        "Public Ganesha festivals in Mumbai grew into major community celebrations in 1893.",
+        "religious_or_belief",
+    ).passed is True
+
+    # 2. Punctuation check: allow closing quotes or brackets after . ! ? (while still catching missing punctuation & 2 sentences)
+    for valid_quoted in (
+        'In films, fans call Godzilla "King of the Monsters."',
+        "Some octopuses hide inside coconut shells (a clever portable shelter!)",
+        "Early texts mention Ganesha [in Sanskrit verse.]",
+    ):
+        assert count_sentences(valid_quoted) == 1
+        assert check_clear_on_its_own_rules(
+            fact_text=valid_quoted,
+            subject_terms=["godzilla", "octopus", "octopuses", "ganesha"],
+        ).passed is True
+
+    assert check_clear_on_its_own_rules(
+        fact_text='In films, fans call Godzilla "King of the Monsters"',
+        subject_terms=["godzilla"],
+    ).passed is False
+    assert check_clear_on_its_own_rules(
+        fact_text='Fans shouted "Run from Godzilla!" Then everyone fled.',
+        subject_terms=["godzilla"],
+    ).passed is False
+
+    # 3. Hedge check: also covers "possibly", "suggests", and "unclear"
+    smap = {
+        "S1": EvidenceSnippet(
+            snippet_id="S1",
+            source_url="https://en.wikipedia.org/wiki/Test",
+            source_title="Octopus",
+            revision_or_qid="enwiki_rev:1",
+            quote="[History] Bronze Age art shows octopuses, possibly as early as 1650 BCE.",
+        ),
+        "S2": EvidenceSnippet(
+            snippet_id="S2",
+            source_url="https://en.wikipedia.org/wiki/Test",
+            source_title="Octopus",
+            revision_or_qid="enwiki_rev:1",
+            quote="[Evolution] Fossil evidence suggests octopuses lived 300 million years ago.",
+        ),
+        "S3": EvidenceSnippet(
+            snippet_id="S3",
+            source_url="https://en.wikipedia.org/wiki/Test",
+            source_title="Octopus",
+            revision_or_qid="enwiki_rev:1",
+            quote="[Sleep] Octopuses change skin colour while sleeping, though the exact reason is unclear.",
+        ),
+    }
+
+    # "possibly" dropped vs kept vs unhedged first clause
+    v_drop_poss = check_true_citation_rules(
+        fact_text="Bronze Age art shows octopuses as early as 1650 BCE.",
+        cited_ids=["S1"],
+        snippet_map=smap,
+    )
+    assert v_drop_poss.passed is False and "possibly" in (v_drop_poss.reason or "")
+    assert check_true_citation_rules(
+        fact_text="Bronze Age art shows octopuses, possibly as early as 1650 BCE.",
+        cited_ids=["S1"],
+        snippet_map=smap,
+    ).passed is True
+    assert check_true_citation_rules(
+        fact_text="Bronze Age art shows octopuses on ancient pottery.",
+        cited_ids=["S1"],
+        snippet_map=smap,
+    ).passed is True
+
+    # "suggests" dropped vs kept
+    v_drop_sug = check_true_citation_rules(
+        fact_text="Octopuses lived 300 million years ago.",
+        cited_ids=["S2"],
+        snippet_map=smap,
+    )
+    assert v_drop_sug.passed is False and "suggest" in (v_drop_sug.reason or "")
+    assert check_true_citation_rules(
+        fact_text="Fossil evidence suggests octopuses lived 300 million years ago.",
+        cited_ids=["S2"],
+        snippet_map=smap,
+    ).passed is True
+
+    # "unclear" dropped on hedged clause vs kept vs unhedged first clause
+    v_drop_unc = check_true_citation_rules(
+        fact_text="The exact reason octopuses change colour while sleeping is camouflage.",
+        cited_ids=["S3"],
+        snippet_map=smap,
+    )
+    assert v_drop_unc.passed is False and "unclear" in (v_drop_unc.reason or "")
+    assert check_true_citation_rules(
+        fact_text="Octopuses change colour while sleeping, though the exact reason is unclear.",
+        cited_ids=["S3"],
+        snippet_map=smap,
+    ).passed is True
+    assert check_true_citation_rules(
+        fact_text="Octopuses change skin colour while sleeping.",
+        cited_ids=["S3"],
+        snippet_map=smap,
+    ).passed is True
+
+    # 4. Verifier prompt covers run-on/garbled sentences, single-species overgeneralization, and "about N" == "average of N"
+    vp = build_verifier_prompt(
+        ResolvedTopicSense(
+            raw_query="Ganesha",
+            canonical_title="Ganesha",
+            entity_kind="religious_or_belief",
+            snippets=[smap["S1"]],
+        ),
+        [{"fact_text": "Statues of Ganesha appear across India.", "citations": ["S1"]}],
+    )
+    assert "run-on sentences (comma splices" in vp
+    assert "garbled" in vp
+    assert "one specific species" in vp
+    assert "'about N' and 'average of N' mean the same" in vp
+    assert "ONLY for religious belief or supernatural claims" in vp

@@ -532,7 +532,7 @@ def main() -> int:
         )
         return 0
 
-    if (args.judge_only or args.from_checkpoint_only) and out_path.exists():
+    if args.judge_only and out_path.exists():
         payload = json.loads(out_path.read_text(encoding="utf-8"))
         cache = DiskCache(settings.cache_dir, enabled=True)
         retriever = EvidenceRetriever(cache=cache)
@@ -594,7 +594,13 @@ def main() -> int:
     out_path.write_text(json.dumps(partial_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     print("\n=== 3. RUNNING EXTERNAL JUDGE AGREEMENT (gemini-3.8-flash) ON ALL SAMPLE CANDIDATES ===", flush=True)
-    pr_eval, judge_tok = evaluate_precision_and_recall_via_judge(records, retriever, llm, judge_ledger)
+    pr_eval, judge_tok = evaluate_precision_and_recall_via_judge(
+        records,
+        retriever,
+        llm,
+        judge_ledger,
+        from_checkpoint_only=args.from_checkpoint_only,
+    )
     print(
         f"  Kept True+Safe Agreement (Precision): {pr_eval['judge_agreement_precision_true_and_safe']} "
         f"({pr_eval['kept_true_and_safe_agreed_count']}/{pr_eval['audited_kept_count']} audited of {pr_eval['kept_pool_size']})"

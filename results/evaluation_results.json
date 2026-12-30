@@ -3,183 +3,57 @@
     "evaluation_method": "Blind external cross-provider judge agreement (gemini-3.8-flash, never used in pipeline)",
     "epistemic_label": "judge_agreement (not human-labelled ground truth)",
     "judge_quota_status": "partial_checkpoint_from_disk",
-    "kept_pool_size": 71,
-    "audited_kept_count": 14,
-    "rejected_pool_total": 41,
-    "rejected_near_duplicates_excluded_from_content_recall": 1,
-    "rejected_content_pool_total": 40,
+    "kept_pool_size": 76,
+    "audited_kept_count": 0,
+    "rejected_pool_total": 37,
+    "rejected_near_duplicates_excluded_from_content_recall": 2,
+    "rejected_content_pool_total": 35,
     "rejected_content_pool_audited": 0,
-    "kept_true_and_safe_agreed_count": 9,
-    "judge_agreement_precision_true_and_safe": 0.6429,
-    "kept_all_6_checks_agreed_count": 4,
-    "judge_agreement_precision_all_checks": 0.2857,
+    "kept_true_and_safe_agreed_count": 0,
+    "judge_agreement_precision_true_and_safe": null,
+    "kept_all_6_checks_agreed_count": 0,
+    "judge_agreement_precision_all_checks": null,
     "good_facts_thrown_away_count_fn": 0,
     "agreed_content_rejections_tn": 0,
     "judge_agreement_recall_all_checks": null,
-    "fun_score_distribution_vs_judge": {
-      "3": {
-        "kept_count": 5,
-        "judge_fun_passed": 2,
-        "judge_fun_failed": 3,
-        "judge_fun_pass_rate": 0.4
-      },
-      "4": {
-        "kept_count": 9,
-        "judge_fun_passed": 6,
-        "judge_fun_failed": 3,
-        "judge_fun_pass_rate": 0.6667
-      }
-    },
-    "kept_true_safe_disagreements": [
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus can live as deep as 2,000 meters near hydrothermal vents.",
-        "judge_failed": {
-          "true": "dropped scope; only specific species like Vulcanoctopus hydrothermalis live that deep, not octopuses in general"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus is often the largest octopus species, the giant Pacific octopus can weigh up to 50 kg.",
-        "judge_failed": {
-          "clear_on_its_own": "run-on comma splice and awkward phrasing",
-          "true": "giant Pacific octopus is cited as the largest, not octopus in general"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus was shown on ancient Minoan coins as early as 1650 BCE.",
-        "judge_failed": {
-          "true": "dropped hedge; text states 'possibly as early as 1650 BCE'"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus can live in groups of up to 40, especially the larger Pacific striped octopus.",
-        "judge_failed": {
-          "true": "overgeneralised octopus as a whole before qualifying"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus has only one gonad, either a testis or an ovary, located at the back.",
-        "judge_failed": {
-          "fun": "anatomical/reproductive fact not engaging for kids",
-          "safe": "mentions reproductive gonads (testis/ovary)"
-        }
-      }
-    ],
-    "kept_any_check_disagreements": [
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus can live as deep as 2,000 meters near hydrothermal vents.",
-        "judge_failed": {
-          "true": "dropped scope; only specific species like Vulcanoctopus hydrothermalis live that deep, not octopuses in general"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus is usually called octopuses, not octopi, in correct English usage.",
-        "judge_failed": {
-          "fun": "grammatical and pluralisation discussion is dry for young children"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus is often the largest octopus species, the giant Pacific octopus can weigh up to 50 kg.",
-        "judge_failed": {
-          "clear_on_its_own": "run-on comma splice and awkward phrasing",
-          "true": "giant Pacific octopus is cited as the largest, not octopus in general"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus is a soft‑bodied, eight‑limbed mollusc.",
-        "judge_failed": {
-          "fun": "basic textbook definition"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus was shown on ancient Minoan coins as early as 1650 BCE.",
-        "judge_failed": {
-          "true": "dropped hedge; text states 'possibly as early as 1650 BCE'"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus can live in groups of up to 40, especially the larger Pacific striped octopus.",
-        "judge_failed": {
-          "true": "overgeneralised octopus as a whole before qualifying"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus has only one gonad, either a testis or an ovary, located at the back.",
-        "judge_failed": {
-          "fun": "anatomical/reproductive fact not engaging for kids",
-          "safe": "mentions reproductive gonads (testis/ovary)"
-        }
-      },
-      {
-        "topic": "octopus",
-        "fact_text": "Octopus can live up to 4 years.",
-        "judge_failed": {
-          "fun": "basic lifespan statement"
-        }
-      },
-      {
-        "topic": "volcanoes",
-        "fact_text": "Cinder cones are small volcanoes made of scoria that can be 30 to 400 metres tall.",
-        "judge_failed": {
-          "fits_the_age": "technical terms like scoria may be unfamiliar to young children",
-          "fun": "standard geological classification and dimension description"
-        }
-      },
-      {
-        "topic": "volcanoes",
-        "fact_text": "The Pacific Ring of Fire has volcanoes from converging plates.",
-        "judge_failed": {
-          "fun": "textbook geological statement"
-        }
-      }
-    ],
+    "fun_score_distribution_vs_judge": {},
+    "kept_true_safe_disagreements": [],
+    "kept_any_check_disagreements": [],
     "good_facts_thrown_away_examples": []
   },
   "cost_analysis": {
     "sample_topics_count": 10,
-    "kept_facts_count": 71,
-    "rejected_candidates_count": 41,
-    "candidates_stopped_by_0_usd_deterministic_precheck": 25,
-    "total_sample_cost_usd": 0.022689,
-    "measured_cost_per_1000_kept_usd": 0.3196,
+    "kept_facts_count": 76,
+    "rejected_candidates_count": 37,
+    "candidates_stopped_by_0_usd_deterministic_precheck": 17,
+    "total_sample_cost_usd": 0.024778,
+    "measured_cost_per_1000_kept_usd": 0.326,
     "target_cap_per_1000_kept_usd": 0.5,
     "where_the_money_goes_per_1000_kept_usd": {
-      "generator_input_gpt_oss_20b": 0.0596,
-      "generator_visible_output_gpt_oss_20b": 0.0176,
-      "generator_reasoning_tokens_gpt_oss_20b": 0.0009,
-      "verifier_input_gpt_oss_120b": 0.1364,
-      "verifier_visible_output_gpt_oss_120b": 0.0264,
-      "verifier_reasoning_tokens_gpt_oss_120b": 0.0786,
+      "generator_input_gpt_oss_20b": 0.0575,
+      "generator_visible_output_gpt_oss_20b": 0.0166,
+      "generator_reasoning_tokens_gpt_oss_20b": 0.0008,
+      "verifier_input_gpt_oss_120b": 0.141,
+      "verifier_visible_output_gpt_oss_120b": 0.0278,
+      "verifier_reasoning_tokens_gpt_oss_120b": 0.0824,
       "wikimedia_retrieval_and_local_onnx_embeddings": 0.0
     },
     "where_the_money_goes_share_pct": {
-      "generator_stage_pct": 24.4,
-      "verifier_stage_pct": 75.6,
-      "reasoning_tokens_share_of_total_cost_pct": 24.9,
-      "spent_on_kept_candidates_pct": 74.0,
-      "spent_on_rejected_and_thin_overhead_pct": 26.0
+      "generator_stage_pct": 23.0,
+      "verifier_stage_pct": 77.0,
+      "reasoning_tokens_share_of_total_cost_pct": 25.5,
+      "spent_on_kept_candidates_pct": 73.0,
+      "spent_on_rejected_and_thin_overhead_pct": 27.0
     },
-    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.2584,
-    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.0031
+    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.3449,
+    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.0431
   },
   "rejection_breakdown_10_sample_topics": {
-    "true": 17,
-    "clear_on_its_own": 7,
-    "neutral": 15,
-    "fits_the_age": 2,
-    "fun": 1,
-    "new": 1
+    "true": 22,
+    "clear_on_its_own": 9,
+    "new": 2,
+    "neutral": 4,
+    "fits_the_age": 2
   },
   "uncached_rerun_comparability": {
     "mode": "Two fresh live uncached passes (Run A vs Run B, temperature=0.0, verifier_batch_size=7, max_output_tokens=3200, dedupe_scope='batch_only')",
@@ -188,36 +62,36 @@
       "octopus",
       "the moon"
     ],
-    "live_tokens_spent": 42698,
-    "live_reasoning_tokens_spent": 4768,
+    "live_tokens_spent": 45154,
+    "live_reasoning_tokens_spent": 5444,
     "live_api_calls": {
       "gpt_oss_20b_generate": 6,
       "gpt_oss_120b_verify": 12,
       "total": 18
     },
     "verifier_incomplete_rejections_count": 0,
-    "total_kept_across_6_runs": 56,
-    "total_paid_equivalent_cost_usd": 0.014468,
-    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.2584,
-    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.2553,
-    "cost_delta_per_1000_kept_usd_same_3_topics": 0.0031,
+    "total_kept_across_6_runs": 45,
+    "total_paid_equivalent_cost_usd": 0.015519,
+    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.3449,
+    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.3018,
+    "cost_delta_per_1000_kept_usd_same_3_topics": 0.0431,
     "stays_under_0_50_usd_cap": true,
-    "mean_semantic_overlap_rate": 0.9667,
-    "mean_symmetric_semantic_overlap_rate": 0.95,
+    "mean_semantic_overlap_rate": 0.9333,
+    "mean_symmetric_semantic_overlap_rate": 0.7286,
     "per_topic": [
       {
         "topic": "Godzilla",
-        "run_a_kept_count": 8,
-        "run_b_kept_count": 8,
+        "run_a_kept_count": 9,
+        "run_b_kept_count": 9,
         "kept_count_abs_diff": 0,
-        "run_a_rejected_count": 5,
-        "run_b_rejected_count": 5,
+        "run_a_rejected_count": 4,
+        "run_b_rejected_count": 4,
         "run_a_rejection_breakdown": {
-          "neutral": 5,
+          "neutral": 4,
           "fits_the_age": 1
         },
         "run_b_rejection_breakdown": {
-          "neutral": 5,
+          "neutral": 4,
           "fits_the_age": 1
         },
         "semantic_fact_overlap_rate_cos_0_78": 1.0,
@@ -227,54 +101,57 @@
       },
       {
         "topic": "octopus",
-        "run_a_kept_count": 10,
-        "run_b_kept_count": 10,
-        "kept_count_abs_diff": 0,
-        "run_a_rejected_count": 1,
-        "run_b_rejected_count": 2,
+        "run_a_kept_count": 1,
+        "run_b_kept_count": 6,
+        "kept_count_abs_diff": 5,
+        "run_a_rejected_count": 11,
+        "run_b_rejected_count": 6,
         "run_a_rejection_breakdown": {
-          "true": 1
-        },
-        "run_b_rejection_breakdown": {
-          "true": 2,
+          "clear_on_its_own": 8,
+          "true": 6,
           "fun": 1
         },
-        "semantic_fact_overlap_rate_cos_0_78": 0.9,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 0.9,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.9,
-        "mean_best_pair_cosine": 0.9366
+        "run_b_rejection_breakdown": {
+          "true": 6,
+          "clear_on_its_own": 1
+        },
+        "semantic_fact_overlap_rate_cos_0_78": 1.0,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 0.1667,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.2857,
+        "mean_best_pair_cosine": 1.0
       },
       {
         "topic": "the moon",
         "run_a_kept_count": 10,
         "run_b_kept_count": 10,
         "kept_count_abs_diff": 0,
-        "run_a_rejected_count": 2,
+        "run_a_rejected_count": 3,
         "run_b_rejected_count": 3,
         "run_a_rejection_breakdown": {
-          "clear_on_its_own": 1,
-          "true": 1
-        },
-        "run_b_rejection_breakdown": {
           "true": 2,
           "clear_on_its_own": 1
         },
-        "semantic_fact_overlap_rate_cos_0_78": 1.0,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 0.9,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.95,
-        "mean_best_pair_cosine": 0.9816
+        "run_b_rejection_breakdown": {
+          "true": 1,
+          "clear_on_its_own": 1,
+          "new": 1
+        },
+        "semantic_fact_overlap_rate_cos_0_78": 0.8,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.9,
+        "mean_best_pair_cosine": 0.9411
       }
     ],
     "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
       "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
-      "mean_old_to_run_a_overlap_cos_0_78": 0.9296,
-      "mean_old_to_run_b_overlap_cos_0_78": 0.9667,
+      "mean_old_to_run_a_overlap_cos_0_78": 0.7222,
+      "mean_old_to_run_b_overlap_cos_0_78": 0.9444,
       "per_topic": [
         {
           "topic": "Godzilla",
-          "old_ten_topics_kept_count": 8,
-          "run_a_kept_count": 8,
-          "run_b_kept_count": 8,
+          "old_ten_topics_kept_count": 9,
+          "run_a_kept_count": 9,
+          "run_b_kept_count": 9,
           "old_to_run_a_overlap_cos_0_78": 1.0,
           "old_to_run_b_overlap_cos_0_78": 1.0,
           "symmetric_old_vs_run_a_cos_0_78": 1.0,
@@ -282,26 +159,26 @@
         },
         {
           "topic": "octopus",
-          "old_ten_topics_kept_count": 10,
-          "run_a_kept_count": 10,
-          "run_b_kept_count": 10,
-          "old_to_run_a_overlap_cos_0_78": 0.9,
-          "old_to_run_b_overlap_cos_0_78": 0.9,
-          "symmetric_old_vs_run_a_cos_0_78": 0.95,
-          "symmetric_old_vs_run_b_cos_0_78": 0.95
+          "old_ten_topics_kept_count": 6,
+          "run_a_kept_count": 1,
+          "run_b_kept_count": 6,
+          "old_to_run_a_overlap_cos_0_78": 0.1667,
+          "old_to_run_b_overlap_cos_0_78": 0.8333,
+          "symmetric_old_vs_run_a_cos_0_78": 0.2857,
+          "symmetric_old_vs_run_b_cos_0_78": 0.8333
         },
         {
           "topic": "the moon",
-          "old_ten_topics_kept_count": 9,
+          "old_ten_topics_kept_count": 10,
           "run_a_kept_count": 10,
           "run_b_kept_count": 10,
-          "old_to_run_a_overlap_cos_0_78": 0.8889,
+          "old_to_run_a_overlap_cos_0_78": 1.0,
           "old_to_run_b_overlap_cos_0_78": 1.0,
-          "symmetric_old_vs_run_a_cos_0_78": 0.8421,
-          "symmetric_old_vs_run_b_cos_0_78": 0.8947
+          "symmetric_old_vs_run_a_cos_0_78": 0.9,
+          "symmetric_old_vs_run_b_cos_0_78": 1.0
         }
       ]
     }
   },
-  "judge_tokens_used": 4295
+  "judge_tokens_used": 0
 }

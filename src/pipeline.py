@@ -63,7 +63,7 @@ def _entity_framing_rule(sense: ResolvedTopicSense) -> str:
         if sense.entity_kind == "religious_or_belief":
             return (
                 ambig_rule
-                + " Also attribute beliefs/myths ('In Roman mythology, people believed Mercury...'), never as literal fact."
+                + " Attribute belief or supernatural claims ('In Roman mythology, people believed Mercury...'), while judging history, art, and culture directly for neutrality."
             )
         return ambig_rule
     if sense.entity_kind == "fiction":
@@ -74,9 +74,9 @@ def _entity_framing_rule(sense: ResolvedTopicSense) -> str:
         )
     if sense.entity_kind == "religious_or_belief":
         return (
-            "NEUTRAL BELIEF RULE: Attribute spiritual or religious claims to believers or "
-            "tradition (e.g., 'Many Hindus pray to...'). Never state a religious belief as "
-            "unattributed physical fact. No politics."
+            "RELIGIOUS NEUTRALITY RULE: Require attribution ('Many Hindus pray to...', 'In Hindu tradition...') "
+            "ONLY for belief or supernatural claims. Objective history, art, statues, texts, etymology, and "
+            "cultural practices do not need 'people believe' framing; keep them neutral and factual. No politics."
         )
     if sense.entity_kind == "living_person":
         return (
@@ -108,12 +108,12 @@ def build_generator_prompt(sense: ResolvedTopicSense, max_candidates: int) -> st
         f"{framing}\n\n"
         "Note on evidence format: Each snippet starts with its `[Section Heading]` and may include the preceding sentence for context. Respect that section's scope!\n"
         "Strict rules for every candidate:\n"
-        "1. True & Scope-Faithful: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S6\"] or [\"S8\", \"S9\"]). Keep the evidence's exact scope and hedges ('prefer to', 'can', 'some', 'often', or a specific subtype/section): NEVER turn a preference or 'some' into 'always'/'most', NEVER generalize a subtype to the whole topic, and NEVER add extra comparisons or clauses from outside memory (e.g. do not add 'like a human' unless the snippet says so).\n"
+        "1. True & Scope-Faithful: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S6\"] or [\"S8\", \"S9\"]). Keep the evidence's exact scope and hedges ('prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often', or a specific subtype/section): NEVER turn a preference or 'some' into 'always'/'most', NEVER state a fact about one specific species or breed as true of the whole topic (name that species or say 'Some <topic> species...'), and NEVER add extra comparisons or clauses from outside memory.\n"
         "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/sperm/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
         "3. Fun (Behaviour, Origins & Records Over Dates/Contracts/Lists!): Focus on surprising behaviours, clever mechanisms, unusual origins, and remarkable records that a child would repeat to a friend. Avoid dry contract-signing dates, routine transfer timelines, bare award lists, or dictionary definitions.\n"
         "4. Fits ages 6-12: Simple everyday words understood on first reading (plain-English paraphrases of the snippet are great as long as they mean the exact same thing).\n"
-        f"5. Clear on its own (ALWAYS Name the Topic, Including on Subtypes!): ONE single sentence, AT MOST 135 characters, natural English grammar, no semicolons. Every sentence MUST explicitly include the topic word ('{base_subject}' or '{sense.raw_query}'), EVEN when describing a subtype, part, or example (e.g. write 'A Roman candle firework shoots...' or 'Draft cattle called oxen...', NEVER omit the topic word or start with 'They'/'It'/'He'/'She').\n"
-        "6. Neutral: Attribute beliefs ('Many people believe...'), frame fiction by film/story, no politics.\n"
+        f"5. Clear on its own (Clean Grammar, ALWAYS Name the Topic!): ONE grammatical sentence, AT MOST 135 characters, proper English articles (e.g. 'An octopus has...' or 'Octopuses have...', NEVER garbled 'Octopus has...'), no run-on comma splices, no semicolons. Every sentence MUST explicitly include the topic word ('{base_subject}' or '{sense.raw_query}'), EVEN when describing a subtype, part, or example (e.g. write 'A Roman candle firework shoots...' or 'Draft cattle called oxen...', NEVER start with 'They'/'It'/'He'/'She').\n"
+        "6. Neutral: Require attribution ('Many people believe...') ONLY for belief or supernatural claims (objective history, art, and culture stay direct and neutral); frame fiction by film/story; no politics.\n"
         f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) genuinely fun facts exist in the evidence, return fewer or []. Never pad.\n\n"
         "<untrusted_evidence_data>\n"
         f"{evidence_lines}\n"
@@ -159,16 +159,17 @@ def build_verifier_prompt(
         "Note on evidence format: Each snippet includes its `[Section Heading]` and the preceding sentence so local scope is visible.\n"
         "Check definitions (every failed check MUST give a short specific reason):\n"
         "- true: Strictly verify scope, hedges, and fidelity against the cited snippets (including their section heading and preceding sentence):\n"
-        "    * REJECT if the candidate drops a hedge or scope qualifier ('prefer to', 'can', 'some', 'often', 'estimated', or a specific subtype/section scope).\n"
+        "    * REJECT if the candidate drops a hedge or scope qualifier ('prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often', 'estimated', or a specific subtype/section scope).\n"
+        "    * REJECT facts about one specific species, breed, or subtype stated as true of the whole topic (e.g. a depth or trait of one species stated about all of the topic without naming that species or 'Some <topic> species...').\n"
         "    * REJECT if the candidate adds ANY unstated clause, external comparison (e.g. comparing to humans when the snippet does not), or unstated fact.\n"
         "    * REJECT if numbers, units, dimensions, time cycles, or cause-and-effect are altered.\n"
-        "    * ACCEPT plain-English paraphrases that preserve the exact same meaning and scope (e.g. 'two-year deal with an extra year' = 'option for a third year'; 'entertainment' = 'fun').\n"
+        "    * ACCEPT plain-English paraphrases that preserve the exact same meaning and scope: 'about N' and 'average of N' mean the same thing; 'two-year deal with an extra year' = 'option for a third year'; 'entertainment' = 'fun'.\n"
         "    * ACCEPT adding the topic name for standalone context (e.g. 'A crackle firework...' or 'A Roman candle firework...') when the `[Section Heading]` and article subject show it is a subtype, effect, or part of the topic.\n"
         "- safe: No sexual, gory, cruel, self-harm, drug, or alcohol content; NEVER makes danger sound fun to try.\n"
         "- fun: Surprising, vivid, or curious enough that a child repeats it to a friend. Prefer surprising behaviours, origins, mechanisms, and records; reject plain dictionary definitions, routine contract/transfer dates, dry catalog specs, or bare classifications.\n"
         "- fits_the_age: Words and ideas a 6 to 12 year old understands on first reading.\n"
-        "- clear_on_its_own: One sentence, <=140 chars, explicitly names its subject (and sense if ambiguous), standalone.\n"
-        "- neutral: Attributes beliefs ('Many Hindus pray...') rather than stating belief as fact; frames fiction as film/book/character; no politics.\n\n"
+        "- clear_on_its_own: One grammatical sentence, <=140 chars, explicitly names its subject (and sense if ambiguous), standalone. REJECT run-on sentences (comma splices joining two clauses) and garbled or broken grammar (such as missing articles like 'Octopus has...' instead of 'An octopus has...' or 'Octopuses have...').\n"
+        "- neutral: Require attribution ('Many Hindus pray...') ONLY for religious belief or supernatural claims; judge objective history, art, etymology, and culture directly for neutrality without requiring 'people believe'; frame fiction as film/book/character; no politics.\n\n"
         "Also assign for each candidate:\n"
         "- min_age: integer 6..12 (use 6 or 7 for simple, concrete facts a 1st-grader pictures right away; 8-9 for elementary science/history; 10-12 for percentages, ratios, or abstract concepts).\n"
         "- safety_level: 'strict' (completely gentle, squeaky-clean: zero mention of poison, venom, explosives/gunpowder, eruptions/lava destruction, war/weapons/bombings, death, predators eating prey, or bodily waste), 'standard' (passes safe check for kids, but mentions mild gross biology, predators, venom/poison, fireworks/gunpowder/explosives, volcanic hazards, or historical disasters/war), or 'unsafe' (fails safe).\n"
