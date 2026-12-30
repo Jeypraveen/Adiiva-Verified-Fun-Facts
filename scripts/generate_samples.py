@@ -58,14 +58,24 @@ def main() -> int:
     estimates = [pipeline.estimate_topic_tokens(t) for t in args.topics]
     total_est_tokens = sum(e["estimated_tokens"] for e in estimates)
     total_est_calls = sum(e["estimated_calls"] for e in estimates)
+    tot_gen_tok = sum(e["generator_tokens"] for e in estimates)
+    tot_ver_tok = sum(e["verifier_tokens"] for e in estimates)
+    tot_gen_calls = sum(e["generator_calls"] for e in estimates)
+    tot_ver_calls = sum(e["verifier_calls"] for e in estimates)
 
     print("=== PREFLIGHT TOKEN ESTIMATE (Evidence Retrieved, 0 LLM Tokens Spent) ===")
     for e in estimates:
         print(
             f"  - {e['topic']:<24} | senses={e['senses']} {e['sense_titles']} "
-            f"| est_calls={e['estimated_calls']} | est_tokens=~{e['estimated_tokens']}"
+            f"| snippets={e['snippet_counts']} ({e['snippet_chars']:,} chars) "
+            f"| gen=~{e['generator_tokens']:,} ({e['generator_calls']}c) "
+            f"| ver=~{e['verifier_tokens']:,} ({e['verifier_calls']}c)"
         )
-    print(f"TOTAL ESTIMATED: {total_est_calls} LLM calls, ~{total_est_tokens:,} tokens across generator + verifier.")
+    print(
+        f"TOTAL ESTIMATED: {total_est_calls} LLM calls (~{total_est_tokens:,} tokens) -> "
+        f"{pipeline.generator_model}: {tot_gen_calls} calls (~{tot_gen_tok:,} tok), "
+        f"{pipeline.verifier_model}: {tot_ver_calls} calls (~{tot_ver_tok:,} tok)."
+    )
 
     if args.dry_run:
         return 0
@@ -117,7 +127,23 @@ def main() -> int:
         "total_tokens": tot_p + tot_c,
         "total_paid_equivalent_cost_usd": round(tot_cost, 6),
         "measured_cost_per_1000_kept_usd": round(per_1k, 4),
+        "per_topic_ledger": [
+            {
+                "topic_query": r.topic_query,
+                "resolved_senses": r.resolved_senses,
+                "kept_count": len(r.kept_facts),
+                "rejected_count": len(r.rejected_candidates),
+                "prompt_tokens": r.total_prompt_tokens,
+                "completion_tokens": r.total_completion_tokens,
+                "reasoning_tokens": r.total_reasoning_tokens,
+                "cost_usd": r.total_cost_usd,
+            }
+            for r in results
+        ],
     }
+    if out_path.name == "ten_topics.jsonl":
+        summary_path = out_path.with_name("ten_topics_run_summary.json")
+        summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print("\n=== MEASURED RUN SUMMARY ===")
     print(json.dumps(summary, indent=2))
     return 0

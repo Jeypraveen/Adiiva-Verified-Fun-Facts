@@ -111,6 +111,10 @@ class DatabaseBackend(Protocol):
 
     def execute_batch(self, statements: Sequence[tuple[str, Sequence[Any]]]) -> None: ...
 
+    def claim_unseen_facts(
+        self, reader_id: str, fact_ids: Sequence[str], seen_at: str
+    ) -> set[str]: ...
+
     def close(self) -> None: ...
 
 
@@ -162,6 +166,33 @@ class LocalSQLiteBackend:
                 for sql, params in statements:
                     cur.execute(sql, tuple(params))
                 self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            finally:
+                cur.close()
+
+    def claim_unseen_facts(
+        self, reader_id: str, fact_ids: Sequence[str], seen_at: str
+    ) -> set[str]:
+        """Atomically insert unseen (reader_id, fact_id) pairs and return ONLY the newly claimed IDs."""
+        if not fact_ids:
+            return set()
+        values_sql = ", ".join("(?, ?, ?)" for _ in fact_ids)
+        params: list[Any] = []
+        for fid in fact_ids:
+            params.extend((reader_id, fid, seen_at))
+        sql = (
+            f"INSERT OR IGNORE INTO reader_seen (reader_id, fact_id, seen_at) "
+            f"VALUES {values_sql} RETURNING fact_id"
+        )
+        with self._lock:
+            cur = self._conn.cursor()
+            try:
+                cur.execute(sql, tuple(params))
+                claimed = {str(row["fact_id"]) for row in cur.fetchall()}
+                self._conn.commit()
+                return claimed
             except Exception:
                 self._conn.rollback()
                 raise
@@ -232,8 +263,8 @@ class TursoHTTPBackend:
 
         Why: after ~10 idle minutes a proxy may silently drop the pooled TCP connection; the first
         request on it then fails before the server ever sees it. One retry on a fresh socket hides
-        this. Writes stay safe to retry because every batch is a single BEGIN..COMMIT transaction and
-        the `facts` table has UNIQUE(norm_hash) (a double-apply would error, never duplicate data).
+        this. Multi-statement writes execute inside a conditional Hrana batch that chains steps on
+        `ok` and executes `ROLLBACK` whenever `COMMIT` is not `ok`.
         """
         payload = {"requests": [*requests_list, {"type": "close"}]}
         transient_statuses = (502, 503, 504)
@@ -307,16 +338,68 @@ class TursoHTTPBackend:
         return all_out
 
     def execute_batch(self, statements: Sequence[tuple[str, Sequence[Any]]]) -> None:
+        """Execute statements atomically via Hrana conditional batching with automatic ROLLBACK."""
         if not statements:
             return
-        reqs: list[dict[str, Any]] = [{"type": "execute", "stmt": {"sql": "BEGIN"}}]
-        for sql, params in statements:
+        steps: list[dict[str, Any]] = [{"stmt": {"sql": "BEGIN"}}]
+        for idx, (sql, params) in enumerate(statements, start=1):
             stmt: dict[str, Any] = {"sql": sql}
             if params:
                 stmt["args"] = [self._encode_arg(p) for p in params]
-            reqs.append({"type": "execute", "stmt": stmt})
-        reqs.append({"type": "execute", "stmt": {"sql": "COMMIT"}})
-        self._post_pipeline(reqs)
+            steps.append(
+                {
+                    "condition": {"type": "ok", "step": idx - 1},
+                    "stmt": stmt,
+                }
+            )
+        commit_idx = len(statements) + 1
+        steps.append(
+            {
+                "condition": {"type": "ok", "step": len(statements)},
+                "stmt": {"sql": "COMMIT"},
+            }
+        )
+        steps.append(
+            {
+                "condition": {
+                    "type": "and",
+                    "conds": [
+                        {"type": "ok", "step": 0},
+                        {"type": "not", "cond": {"type": "ok", "step": commit_idx}},
+                    ],
+                },
+                "stmt": {"sql": "ROLLBACK"},
+            }
+        )
+
+        results = self._post_pipeline([{"type": "batch", "batch": {"steps": steps}}])
+        batch_res = ((results[0] if results else {}).get("response") or {}).get("result") or {}
+        step_errors = batch_res.get("step_errors") or []
+        for err in step_errors:
+            if err is not None:
+                msg = err.get("message", "unknown_batch_step_error") if isinstance(err, dict) else str(err)
+                raise RuntimeError(f"Turso SQL batch failed and rolled back: {self._scrub(msg)}")
+
+        step_results = batch_res.get("step_results") or []
+        if len(step_results) <= commit_idx or step_results[commit_idx] is None:
+            raise RuntimeError("Turso SQL batch did not commit and was rolled back.")
+
+    def claim_unseen_facts(
+        self, reader_id: str, fact_ids: Sequence[str], seen_at: str
+    ) -> set[str]:
+        """Atomically insert unseen (reader_id, fact_id) pairs and return ONLY the newly claimed IDs."""
+        if not fact_ids:
+            return set()
+        values_sql = ", ".join("(?, ?, ?)" for _ in fact_ids)
+        params: list[Any] = []
+        for fid in fact_ids:
+            params.extend((reader_id, fid, seen_at))
+        sql = (
+            f"INSERT OR IGNORE INTO reader_seen (reader_id, fact_id, seen_at) "
+            f"VALUES {values_sql} RETURNING fact_id"
+        )
+        rows = self.query_all(sql, params)
+        return {str(r["fact_id"]) for r in rows}
 
     def close(self) -> None:
         if self._owns_client:

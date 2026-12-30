@@ -60,14 +60,15 @@ UNANCHORED_PRONOUN_RE = re.compile(
 UNSAFE_EXPLICIT_RE = re.compile(
     r"\b(sex|sexual|sperm|semen|copulat|genital|penis|vagina|orgasm|ejaculat|"
     r"porn|rape|incest|suicide|self-harm|cut\s+yourself|kill\s+yourself|"
-    r"cocaine|heroin|methamphetamine|fentanyl|drunk|vodka|whiskey|tequila|"
-    r"dismember|decapitat|mutilat|tortur)\b",
+    r"cocaine|heroin|methamphetamine|fentanyl|alcohol|alcoholic|liquor|beer|wine|"
+    r"drunk|vodka|whiskey|tequila|dismember|decapitat|mutilat|tortur)\b",
     re.IGNORECASE,
 )
 
 DANGEROUS_FUN_DARE_RE = re.compile(
     r"(\bhold(?:ing)?\s+a\s+lit\b.*\b(face|eye|hand|mouth)\b|"
-    r"\b(try|fun\s+to|cool\s+to|awesome\s+to)\s+(touch|taste|eat|drink|inhale|hold|light|swallow)\b|"
+    r"\b(try|fun\s+to|cool\s+to|awesome\s+to)\s+(touch|taste|eat|drink|inhale|hold|light|swallow|jump|jumping|leap|leaping|dive|diving|climb|climbing)\b|"
+    r"\bjump(?:ing)?\s+off\s+(a\s+|the\s+|your\s+)?(roof|building|balcony|cliff|bridge|window)\b|"
     r"\bclose\s+to\s+your\s+(face|eyes)\b.*\b(shows|looks|better|brighter|cooler)\b|"
     r"\bput(?:ting)?\s+(fireworks?|sparklers?|bleach|batteries|knives)\s+(in|near|on)\s+your\b)",
     re.IGNORECASE,

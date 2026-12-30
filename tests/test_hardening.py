@@ -210,3 +210,346 @@ def test_generate_upstream_failure_returns_503_and_refunds_quota(tmp_path: Path)
             assert client.get("/metrics").json()["generate"]["upstream_failures_quota_refunded"] == 2
     finally:
         backend.close()
+
+
+def test_turso_conditional_batch_rolls_back_on_middle_statement_failure() -> None:
+    import json
+    import sqlite3
+
+    mem_conn = sqlite3.connect(":memory:", isolation_level=None)
+    mem_conn.execute("CREATE TABLE items (id TEXT PRIMARY KEY, val TEXT NOT NULL)")
+
+    def eval_cond(cond: dict | None, step_ok: dict[int, bool]) -> bool:
+        if cond is None:
+            return True
+        ctype = cond["type"]
+        if ctype == "ok":
+            return step_ok.get(int(cond["step"]), False)
+        if ctype == "not":
+            return not eval_cond(cond["cond"], step_ok)
+        if ctype == "and":
+            return all(eval_cond(c, step_ok) for c in cond["conds"])
+        if ctype == "or":
+            return any(eval_cond(c, step_ok) for c in cond["conds"])
+        raise AssertionError(f"Unsupported Hrana condition: {cond}")
+
+    executed_sqls: list[str] = []
+
+    def hrana_mock(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        out_results = []
+        for req in payload["requests"]:
+            if req["type"] == "close":
+                out_results.append({"type": "ok", "response": {"type": "close"}})
+                continue
+            assert req["type"] == "batch", "execute_batch must use Hrana conditional batching"
+            steps = req["batch"]["steps"]
+            step_results = []
+            step_errors = []
+            step_ok: dict[int, bool] = {}
+            for idx, step in enumerate(steps):
+                if not eval_cond(step.get("condition"), step_ok):
+                    step_results.append(None)
+                    step_errors.append(None)
+                    step_ok[idx] = False
+                    continue
+                sql = step["stmt"]["sql"]
+                args = [a.get("value") for a in (step["stmt"].get("args") or [])]
+                executed_sqls.append(sql)
+                try:
+                    mem_conn.execute(sql, args)
+                    step_results.append({"cols": [], "rows": []})
+                    step_errors.append(None)
+                    step_ok[idx] = True
+                except sqlite3.Error as exc:
+                    step_results.append(None)
+                    step_errors.append({"message": str(exc)})
+                    step_ok[idx] = False
+            out_results.append(
+                {
+                    "type": "ok",
+                    "response": {"type": "batch", "result": {"step_results": step_results, "step_errors": step_errors}},
+                }
+            )
+        return httpx.Response(200, json={"results": out_results})
+
+    turso = TursoHTTPBackend(
+        "https://db.example.turso.io",
+        "tok_secret_value",
+        http_client=httpx.Client(transport=httpx.MockTransport(hrana_mock)),
+    )
+
+    # Statement 1 inserts 'k1'; statement 2 violates UNIQUE('k1'); statement 3 must be skipped and ROLLBACK must run!
+    with pytest.raises(RuntimeError, match="rolled back"):
+        turso.execute_batch(
+            [
+                ("INSERT INTO items (id, val) VALUES (?, ?)", ["k1", "first"]),
+                ("INSERT INTO items (id, val) VALUES (?, ?)", ["k1", "duplicate_boom"]),
+                ("INSERT INTO items (id, val) VALUES (?, ?)", ["k2", "third_should_never_run"]),
+            ]
+        )
+
+    assert "ROLLBACK" in executed_sqls
+    assert "COMMIT" not in executed_sqls
+    remaining = mem_conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+    assert remaining == 0, f"Expected 0 rows after rollback, found {remaining}"
+    mem_conn.close()
+
+
+def test_atomic_reader_seen_claim_refills_and_never_repeats_across_two_instances(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from src.catalogue import CatalogueService
+
+    db_file = tmp_path / "shared_two_instances.db"
+    b1 = LocalSQLiteBackend(db_file)
+    b2 = LocalSQLiteBackend(db_file)
+    b1.init_schema()
+    b2.init_schema()
+
+    cat1 = CatalogueService(b1, use_embeddings_for_ingest_dedupe=False)
+    cat2 = CatalogueService(b2, use_embeddings_for_ingest_dedupe=False)
+    try:
+        for i in range(1, 9):
+            accepted, _, _ = cat1.ingest_candidate(
+                _candidate("koala", f"Koalas sleep in eucalyptus branches for {12 + i} hours on day {i}.")
+            )
+            assert accepted is True
+
+        cat1.warm_cache()
+        cat2.warm_cache()
+
+        # Concurrent fetches across BOTH separate service instances for the SAME reader_id (limit=2 x 4 calls = 8 facts)
+        def _fetch_from(inst: CatalogueService):
+            return inst.fetch_facts(topic="koala", reader_id="shared_kid", limit=2)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = [pool.submit(_fetch_from, cat1 if i % 2 == 0 else cat2) for i in range(4)]
+            responses = [f.result() for f in futs]
+
+        served_ids = [f.fact_id for r in responses for f in r.facts]
+        assert len(served_ids) == 8, f"Expected all 8 facts claimed with refill, got {len(served_ids)}"
+        assert len(set(served_ids)) == 8, f"Duplicate fact served across instances/concurrency: {served_ids}"
+
+        # 5th call on either instance returns all_seen
+        after = cat2.fetch_facts(topic="koala", reader_id="shared_kid", limit=2)
+        assert after.hit is False and after.miss_reason == "all_seen"
+    finally:
+        b1.close()
+        b2.close()
+
+
+def test_seeded_generate_completeness_zero_kept_unfrozen_non_ascii_auth_and_ingest_checks(tmp_path: Path) -> None:
+    from src.models import TopicRunResult
+
+    class ZeroKeptPipeline:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def run_topic(self, topic_query: str, **_: object) -> TopicRunResult:
+            self.calls += 1
+            bad = _candidate(topic_query, f"{topic_query.title()} is an insect.")
+            bad.decision = "rejected"
+            bad.checks.fun = CheckVerdict(passed=False, reason="Bare taxonomic definition.")
+            bad.rejection_reasons = ["fun: Bare taxonomic definition."]
+            return TopicRunResult(
+                run_id=f"run_zero_{self.calls}",
+                topic_query=topic_query,
+                resolved_senses=[topic_query.title()],
+                kept_facts=[],
+                rejected_candidates=[bad],
+                total_cost_usd=0.00012,
+            )
+
+    db_file = tmp_path / "gen_edge.db"
+    backend = LocalSQLiteBackend(db_file)
+    backend.init_schema()
+    zero_pipe = ZeroKeptPipeline()
+    app = create_app(
+        settings=Settings(
+            admin_api_key="admin_secret_x",
+            reviewer_api_key="reviewer_secret_x",
+            reviewer_max_generates_per_hour=5,
+            sqlite_db_path=db_file,
+        ),
+        backend=backend,
+        pipeline=zero_pipe,  # type: ignore[arg-type]
+        auto_seed=True,
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    rev_h = {"X-Reviewer-Key": "reviewer_secret_x"}
+    adm_h = {"X-Admin-Key": "admin_secret_x"}
+    try:
+        with TestClient(app) as client:
+            # 1. Seeded topic returns kept facts, stored rejected candidates, AND real cost (never 0/null)
+            r_oct = client.post("/generate", json={"topic": "octopus"}, headers=rev_h)
+            assert r_oct.status_code == 200
+            d_oct = r_oct.json()
+            assert d_oct["cached_result"] is True
+            assert len(d_oct["kept_facts"]) >= 1
+            assert len(d_oct["rejected_candidates"]) >= 1
+            assert d_oct["total_cost_usd"] > 0.0
+            assert d_oct["cost_per_1000_kept_usd"] is not None and d_oct["cost_per_1000_kept_usd"] > 0.0
+            assert zero_pipe.calls == 0
+
+            # 2. A topic with 0 kept facts (only rejections) is NOT cached forever
+            r_z1 = client.post("/generate", json={"topic": "obscurebeetle"}, headers=rev_h)
+            assert r_z1.status_code == 200 and r_z1.json()["cached_result"] is False
+            r_z2 = client.post("/generate", json={"topic": "obscurebeetle"}, headers=rev_h)
+            assert r_z2.status_code == 200 and r_z2.json()["cached_result"] is False
+            assert zero_pipe.calls == 2
+
+            # 3. Non-ASCII Latin-1 wire auth header returns clean 401 instead of TypeError in secrets.compare_digest
+            r_utf = client.post(
+                "/generate",
+                json={"topic": "octopus"},
+                headers={"X-Admin-Key": b"\xe9\xe0_non_ascii_key"},
+            )
+            assert r_utf.status_code == 401
+
+            # 4. /catalogue/ingest enforces deterministic check rules even if caller marks checks passed=True
+            forged = _candidate("koala", "Koalas " + ("very " * 40) + "long sentence over 140 chars.")
+            r_forged = client.post("/catalogue/ingest", json=forged.model_dump(), headers=adm_h)
+            assert r_forged.status_code == 409
+    finally:
+        backend.close()
+
+
+def test_matcher_held_out_words_everyday_names_and_dropped_hermes(tmp_path: Path) -> None:
+    from src.catalogue import CatalogueService
+    from src.config import PROJECT_ROOT
+
+    db = LocalSQLiteBackend(tmp_path / "match.db")
+    db.init_schema()
+    cat = CatalogueService(db, use_embeddings_for_ingest_dedupe=False)
+    try:
+        cat.seed_from_jsonl(
+            PROJECT_ROOT / "samples" / "ten_topics.jsonl",
+            PROJECT_ROOT / "samples" / "wikidata_aliases.json",
+        )
+        # Held-out uncatalogued English words & dropped 'hermes' alias MUST all miss cleanly
+        held_out_misses = (
+            "how", "cob", "cowl", "noon", "soon", "mercy", "hermes",
+            "dog", "bat", "sun", "tiger", "bread", "cloud", "garden", "castle",
+        )
+        for word in held_out_misses:
+            res = cat.fetch_facts(topic=word, reader_id="r_holdout", limit=1)
+            assert res.hit is False, f"Uncatalogued word '{word}' falsely matched {res.matched_topic_ids}"
+
+        # Everyday names / nicknames MUST hit
+        expected_hits = [
+            ("messi", "Lionel Messi"),
+            ("leo messi", "Lionel Messi"),
+            ("vinayaka", "Ganesha"),
+            ("ganapati", "Ganesha"),
+            ("cow", "Cattle"),
+            ("quicksilver", "Mercury (element)"),
+            ("gojira", "Godzilla"),
+        ]
+        for query, title in expected_hits:
+            res = cat.fetch_facts(topic=query, reader_id=f"r_{query}", limit=1)
+            assert res.hit is True, f"Everyday alias '{query}' missed"
+            assert res.facts[0].topic_title == title
+    finally:
+        db.close()
+
+
+def test_classifier_boundaries_multisection_sampling_unknown_verdict_keys_and_parse_token_logging(tmp_path: Path) -> None:
+    from src.cache import DiskCache
+    from src.checks import DedupeChecker, check_safe_rules
+    from src.evidence import classify_entity_kind, split_into_evidence_sentences
+    from src.llm_client import LLMClient
+    from src.models import CallCostRecord, ResolvedTopicSense
+    from src.pipeline import _is_complete_verdict_dict, evaluate_single_candidate
+
+    # 1. Word-boundary entity classification ("Manganese" != manga, "Los Angeles" != angel)
+    assert classify_entity_kind(
+        claims={}, description="chemical element with symbol Mn (manganese)", is_ambiguous_sense=False, sentence_count=15
+    ) == "general"
+    assert classify_entity_kind(
+        claims={}, description="city in California, United States", lead_text="Los Angeles is a city.", is_ambiguous_sense=False, sentence_count=15
+    ) == "place"
+    assert classify_entity_kind(
+        claims={}, description="waterfall in Venezuela", lead_text="Angel Falls is a waterfall.", is_ambiguous_sense=False, sentence_count=15
+    ) == "place"
+    assert classify_entity_kind(
+        claims={}, description="aerobatic flight demonstration squadron", lead_text="The Blue Angels fly jets.", is_ambiguous_sense=False, sentence_count=15
+    ) == "general"
+    assert classify_entity_kind(
+        claims={}, description="marine perciform fish", lead_text="Angelfish live on coral reefs.", is_ambiguous_sense=False, sentence_count=15
+    ) == "general"
+
+    # 2. Multi-section sampling pulls from body sections, not just lead
+    article = (
+        "Octopuses are soft-bodied marine molluscs that live in oceans worldwide.\n"
+        "== Anatomy ==\n"
+        "An octopus has three hearts that pump blue copper-rich blood through its body.\n"
+        "== Behaviour ==\n"
+        "Some octopuses carry coconut shell halves across the sea floor to assemble a shelter.\n"
+        "== References ==\n"
+        "Smith 2020 journal reference entry that should be skipped completely.\n"
+    )
+    sents = split_into_evidence_sentences(article, max_sentences=10)
+    assert any("three hearts" in s for s in sents)
+    assert any("coconut shell" in s for s in sents)
+    assert not any("Smith 2020" in s for s in sents)
+
+    # 3. Unknown check keys in verifier verdict fail closed, and min_age=6 is reachable
+    assert _is_complete_verdict_dict({"index": 0, "failed": {"accuracy": "wrong"}}) is False
+    sense = ResolvedTopicSense(
+        raw_query="octopus",
+        canonical_title="Octopus",
+        entity_kind="general",
+        snippets=[
+            EvidenceSnippet(
+                snippet_id="S1",
+                source_url="https://en.wikipedia.org/wiki/Octopus",
+                source_title="Octopus",
+                revision_or_qid="enwiki_rev:1",
+                quote="Octopuses have three hearts.",
+            )
+        ],
+    )
+    checks_bad, _, _, _ = evaluate_single_candidate(
+        fact_text="Octopuses have three hearts.",
+        cited_ids=["S1"],
+        sense=sense,
+        llm_verdict={"failed": {"accuracy": "wrong"}, "min_age": 6, "safety_level": "strict", "fun_score": 5},
+        dedupe=DedupeChecker(use_embeddings=False),
+    )
+    assert checks_bad.true.passed is False and "verifier_malformed_keys" in (checks_bad.true.reason or "")
+
+    checks_age6, min_age_val, _, _ = evaluate_single_candidate(
+        fact_text="Octopuses have three hearts.",
+        cited_ids=["S1"],
+        sense=sense,
+        llm_verdict={"failed": {}, "min_age": 6, "safety_level": "strict", "fun_score": 5},
+        dedupe=DedupeChecker(use_embeddings=False),
+    )
+    assert checks_age6.all_passed is True and min_age_val == 6
+
+    # 4. Expanded deterministic safe rules
+    assert check_safe_rules("Cats drink alcohol from bowls.").passed is False
+    assert check_safe_rules("Try jumping off the roof with an umbrella.").passed is False
+
+    # 5. Failed JSON-parse attempts log real tokens and cost in CallCostRecord
+    def bad_json_mock(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": {"content": "not valid json at all"}}],
+                "usage": {"prompt_tokens": 400, "completion_tokens": 200, "total_tokens": 600},
+            },
+        )
+
+    client = LLMClient(
+        Settings(groq_api_key="gsk_dummy_offline_key", cache_dir=tmp_path),
+        cache=DiskCache(tmp_path, enabled=False),
+        max_retries=1,
+        http_client=httpx.Client(transport=httpx.MockTransport(bad_json_mock)),
+    )
+    ledger: list[CallCostRecord] = []
+    with pytest.raises(RuntimeError):
+        client.complete_json(stage="generate", model="openai/gpt-oss-20b", prompt="test", ledger=ledger, use_cache=False)
+    assert len(ledger) == 1
+    assert ledger[0].succeeded is False
+    assert ledger[0].prompt_tokens == 400 and ledger[0].completion_tokens == 200 and ledger[0].paid_cost_usd > 0.0

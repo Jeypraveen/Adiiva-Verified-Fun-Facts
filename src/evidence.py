@@ -1,16 +1,19 @@
-"""Topic resolution (Wikidata + Wikipedia) and untrusted evidence extraction.
+"""Topic resolution (Wikidata + Wikipedia) and untrusted multi-section evidence extraction.
 
 Design choices:
-1. Evidence-First RAG: retrieve verifiable encyclopedic sentences (with exact
-   Wikipedia revision IDs and Wikidata QIDs) BEFORE calling the generator.
-2. Sense-Split Ambiguity: when a query like "Mercury" matches a disambiguation
-   page or multiple high-sitelink entities sharing the same label, split into up
-   to 3 distinct senses (e.g., planet, chemical element, Roman deity).
-3. Hard-Topic Tagging: classify fiction, living people, religious/belief figures,
-   places, and thin topics using Wikidata structured claims (P31, P570, P625).
+1. Evidence-First RAG: retrieve full plain-text Wikipedia articles (no `exchars`
+   1,200-char truncation) with pinned `lastrevid` and Wikidata QIDs BEFORE generation,
+   sampling sentences across both the lead and body sections so candidates draw from
+   concrete mechanisms, measurements, and behaviours rather than opening definitions.
+2. Sense-Split Ambiguity: when a query like "Mercury" lands on a disambiguation
+   page, split into up to 3 distinct senses (planet, chemical element, Roman deity).
+3. Word-Boundary Hard-Topic Tagging: classify fiction, living people, religious/belief
+   figures, places, and thin topics using Wikidata claims (P31, P570, P625) and
+   strict word-boundary (`\b`) regexes (so "Manganese" never matches "manga" and
+   "Los Angeles" never matches "angel").
 4. Prompt-Injection Isolation: retrieved wiki text is treated strictly as untrusted
-   data; structural XML/tag breakouts and control characters are stripped before
-   placing snippets inside <untrusted_evidence_data> delimiters.
+   data; structural XML/tag breakouts and control characters are neutralized before
+   fencing snippets inside <untrusted_evidence_data>.
 """
 
 from __future__ import annotations
@@ -24,100 +27,205 @@ from src.cache import DiskCache
 from src.models import EntityKind, EvidenceSnippet, ResolvedTopicSense
 
 WIKIMEDIA_USER_AGENT = (
-    "AdiivaFunFactsPrototype/1.0 (https://example.org/adiiva-fun-facts; educational-research) python-httpx/0.27"
+    "AdiivaFunFactsPrototype/1.0 (https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts; educational-research) python-httpx/0.27"
 )
 
-# Known Wikidata instance-of (P31) QIDs for deterministic entity-kind detection
 DISAMBIGUATION_QIDS = {"Q4167410", "Q22808320"}
 HUMAN_QID = "Q5"
-FICTION_KEYWORDS = (
-    "fictional",
-    "kaiju",
-    "film series",
-    "media franchise",
-    "mythical creature",
-    "comic book",
-    "manga",
-    "anime",
-    "video game character",
-    "superhero",
-    "monster character",
+FICTION_QIDS = {
+    "Q95074",     # fictional character
+    "Q15632617",  # fictional human
+    "Q15709393",  # fictional creature
+    "Q30061417",  # kaiju
+    "Q14897293",  # fictional entity
+    "Q24856",     # film series
+    "Q196600",    # media franchise
+}
+RELIGIOUS_QIDS = {
+    "Q178885",    # deity
+    "Q205985",    # goddess
+    "Q11688446",  # Roman deity
+    "Q22989102",  # Greek deity
+    "Q113103481", # Hindu deity
+    "Q235113",    # angel (religious/supernatural being)
+}
+
+FICTION_RE = re.compile(
+    r"\b(fictional|kaiju|film\s+series|media\s+franchise|mythical\s+creature|"
+    r"comic\s+books?|manga\s+series|anime\s+series|video\s+game\s+characters?|"
+    r"superhero(?:es)?|monster\s+characters?)\b",
+    re.IGNORECASE,
 )
-RELIGIOUS_KEYWORDS = (
-    "deity",
-    "hindu god",
-    "hindu deity",
-    "roman god",
-    "greek god",
-    "norse god",
-    "religious",
-    "religion",
-    "prophet",
-    "bodhisattva",
-    "angel",
-    "scripture",
+RELIGIOUS_DESC_RE = re.compile(
+    r"\b(deit(?:y|ies)|pantheon|worshipped\s+deity|hindu\s+god(?:dess)?|"
+    r"roman\s+god(?:dess)?|greek\s+god(?:dess)?|norse\s+god(?:dess)?|"
+    r"egyptian\s+god(?:dess)?|religious\s+(?:figure|text|tradition|movement|denomination)|"
+    r"religion|prophets?|bodhisattvas?|supernatural\s+being|abrahamic\s+religions?|"
+    r"spiritual\s+being|scriptures?)\b",
+    re.IGNORECASE,
 )
-PLACE_KEYWORDS = (
-    "continent",
-    "country",
-    "sovereign state",
-    "city",
-    "town",
-    "village",
-    "hamlet",
-    "civil parish",
-    "island",
-    "mountain",
-    "river",
-    "ocean",
+RELIGIOUS_LEAD_RE = re.compile(
+    r"\b(deit(?:y|ies)|pantheon|worshipped\s+deity|hindu\s+god(?:dess)?|"
+    r"roman\s+god(?:dess)?|greek\s+god(?:dess)?|norse\s+god(?:dess)?|"
+    r"egyptian\s+god(?:dess)?|bodhisattvas?)\b",
+    re.IGNORECASE,
 )
+PLACE_RE = re.compile(
+    r"\b(continents?|countr(?:y|ies)|sovereign\s+states?|cit(?:y|ies)|towns?|"
+    r"villages?|hamlets?|civil\s+parish(?:es)?|islands?|mountains?|rivers?|"
+    r"oceans?|waterfalls?|lakes?|valleys?|deserts?|canyons?|glaciers?)\b",
+    re.IGNORECASE,
+)
+
+SKIP_SECTION_TITLES = frozenset(
+    {
+        "see also",
+        "references",
+        "notes",
+        "citations",
+        "sources",
+        "footnotes",
+        "bibliography",
+        "further reading",
+        "external links",
+        "gallery",
+        "discography",
+        "filmography",
+        "awards and nominations",
+        "explanatory notes",
+    }
+)
+
+# Cross-mythology planet aliases that Wikidata attaches to astronomical bodies (e.g. Greek "Hermes" on planet Mercury)
+CROSS_MYTH_PLANET_ALIASES = frozenset({"hermes", "aphrodite", "ares", "zeus", "kronos", "cronus", "poseidon", "hades"})
 
 
 def sanitize_untrusted_text(raw: str) -> str:
-    """Neutralize tag breakouts and control characters in public wiki text.
-
-    Note: We never execute retrieved text as instructions. Escaping angle brackets
-    guarantees a vandalized Wikipedia article cannot close </untrusted_evidence_data>
-    or inject fake XML/system tags into the prompt.
-    """
+    """Neutralize tag breakouts and control characters in public wiki text."""
     if not raw:
         return ""
-    # Strip ASCII control characters except standard space
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", raw)
-    # Neutralize angle brackets so no XML/tag boundary can ever be closed from data
     cleaned = cleaned.replace("<", "‹").replace(">", "›")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
 
-def split_into_evidence_sentences(text: str, max_sentences: int = 24) -> list[str]:
-    """Split plain Wikipedia extract into clean standalone factual sentences."""
-    if not text:
+def _split_block_sentences(block_text: str) -> list[str]:
+    if not block_text:
         return []
-    protected = text
+    protected = block_text
     for abbr in ("Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "St.", "Mt.", "U.S.", "U.K.", "e.g.", "i.e.", "vs.", "ca.", "No."):
         protected = protected.replace(abbr, abbr.replace(".", "∯"))
 
-    sentences: list[str] = []
-    # Split paragraphs/lines first so section headings never swallow the next paragraph's lead sentence
+    out: list[str] = []
     for raw_line in protected.splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("==") or len(line) < 25:
+        if not line or line.startswith("=") or len(line) < 25:
             continue
-        # Skip heading-like lines without terminal sentence punctuation
         if line[-1] not in ".!?\"'”":
             continue
         parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'“])", line)
         for part in parts:
             restored = sanitize_untrusted_text(part.replace("∯", ".").strip())
-            if len(restored) < 25 or len(restored) > 420:
+            if len(restored) < 28 or len(restored) > 380:
                 continue
-            if restored.startswith("==") or restored.endswith(":"):
+            if restored.startswith("=") or restored.endswith(":"):
                 continue
-            sentences.append(restored)
-            if len(sentences) >= max_sentences:
-                return sentences
-    return sentences
+            out.append(restored)
+    return out
+
+
+def _parse_wiki_sections(extract: str) -> list[tuple[str, list[str]]]:
+    """Parse an `exsectionformat=wiki` plain-text extract into `(section_title, sentences)` blocks."""
+    if not extract:
+        return []
+    heading_re = re.compile(r"^(={2,4})\s*(.+?)\s*\1\s*$", re.MULTILINE)
+    sections: list[tuple[str, list[str]]] = []
+    last_pos = 0
+    current_title = "Lead"
+    skip_until_level: int | None = None
+
+    for match in heading_re.finditer(extract):
+        block = extract[last_pos : match.start()]
+        if skip_until_level is None:
+            sents = _split_block_sentences(block)
+            if sents:
+                sections.append((current_title, sents))
+
+        level = len(match.group(1))
+        next_title = match.group(2).strip()
+        low_title = next_title.lower()
+        if skip_until_level is not None:
+            if level <= skip_until_level:
+                skip_until_level = level if low_title in SKIP_SECTION_TITLES else None
+        elif low_title in SKIP_SECTION_TITLES:
+            skip_until_level = level
+
+        current_title = next_title
+        last_pos = match.end()
+
+    if skip_until_level is None:
+        tail_sents = _split_block_sentences(extract[last_pos:])
+        if tail_sents:
+            sections.append((current_title, tail_sents))
+    return sections
+
+
+def _sentence_richness_key(sent: str, idx_in_section: int) -> tuple[int, int]:
+    """Prefer concrete mechanisms, numbers, comparisons, and records over bare list headers."""
+    has_digit_or_num = bool(
+        re.search(r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion|first|largest|smallest|fastest|longest|highest|only)\b", sent, re.IGNORECASE)
+    )
+    return (0 if has_digit_or_num else 1, idx_in_section)
+
+
+def split_into_evidence_sentences(text: str, max_sentences: int = 28) -> list[str]:
+    """Extract balanced standalone sentences across lead AND body sections of a full Wikipedia article."""
+    sections = _parse_wiki_sections(text)
+    if not sections:
+        return []
+
+    selected: list[str] = []
+    seen: set[str] = set()
+
+    def _add(s: str) -> None:
+        if s not in seen and len(selected) < max_sentences:
+            seen.add(s)
+            selected.append(s)
+
+    # 1. Keep up to 4 lead sentences for core subject identity
+    lead_title, lead_sents = sections[0]
+    lead_cap = 4 if len(sections) > 1 else max_sentences
+    for s in lead_sents[:lead_cap]:
+        _add(s)
+
+    # 2. Round-robin across body sections so facts cover anatomy, behaviour, history, and records
+    body_pools: list[list[str]] = []
+    for _, sents in sections[1:]:
+        ranked = [s for _, s in sorted(((i, s) for i, s in enumerate(sents)), key=lambda p: _sentence_richness_key(p[1], p[0]))]
+        if ranked:
+            body_pools.append(ranked)
+
+    round_idx = 0
+    while len(selected) < max_sentences and body_pools:
+        progressed = False
+        for pool in body_pools:
+            if round_idx < len(pool):
+                _add(pool[round_idx])
+                progressed = True
+                if len(selected) >= max_sentences:
+                    break
+        if not progressed:
+            break
+        round_idx += 1
+
+    # 3. Top up from remaining lead sentences if body sections were short
+    for s in lead_sents[lead_cap:]:
+        if len(selected) >= max_sentences:
+            break
+        _add(s)
+
+    return selected
 
 
 def normalize_query_term(query: str) -> str:
@@ -160,25 +268,36 @@ def classify_entity_kind(
     is_ambiguous_sense: bool,
     sentence_count: int,
 ) -> EntityKind:
-    """Classify hard topic category from Wikidata claims + description + Wikipedia lead."""
-    desc_low = f"{description or ''} {(lead_text or '')[:320]}".lower()
+    """Classify hard topic category using Wikidata claims and strict word-boundary regexes."""
+    desc_low = (description or "").lower()
+    lead_low = (lead_text or "")[:320].lower()
+    combined = f"{desc_low} {lead_low}".strip()
+
     p31_ids: set[str] = set()
     for stmt in claims.get("P31", []):
         val = (((stmt.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {})
         if isinstance(val, dict) and "id" in val:
             p31_ids.add(val["id"])
 
-    # Living person: P31 contains Q5 (human) and P570 (date of death) is absent
+    # 1. Living person: P31 contains Q5 (human) and P570 (date of death) is absent
     if HUMAN_QID in p31_ids and "P570" not in claims:
         return "living_person"
 
-    if any(k in desc_low for k in RELIGIOUS_KEYWORDS) or re.search(
-        r"\b(deities|pantheon|worshipped\s+deity|hindu\s+god|roman\s+god|greek\s+god)\b",
-        desc_low,
-    ):
+    # 2. Place check BEFORE lead-text religious adjectives so cities like "Los Angeles" or
+    #    parishes with a church mentioned in sentence 1 are classified accurately as places.
+    is_place = "P625" in claims or bool(PLACE_RE.search(desc_low))
+    if is_place and not (p31_ids & RELIGIOUS_QIDS) and not (p31_ids & FICTION_QIDS):
+        if sentence_count <= 3:
+            return "thin"
+        return "place"
+
+    # 3. Religious / belief figure (strict word boundaries + description vs lead scoping so
+    #    proper nouns like "Los Angeles", "Angel Falls", or "Blue Angels" never match)
+    if (p31_ids & RELIGIOUS_QIDS) or RELIGIOUS_DESC_RE.search(desc_low) or RELIGIOUS_LEAD_RE.search(lead_low):
         return "religious_or_belief"
 
-    if any(k in desc_low for k in FICTION_KEYWORDS):
+    # 4. Fiction (strict word boundaries: "manga" never matches "Manganese")
+    if (p31_ids & FICTION_QIDS) or FICTION_RE.search(combined):
         return "fiction"
 
     if is_ambiguous_sense:
@@ -187,7 +306,7 @@ def classify_entity_kind(
     if sentence_count <= 3:
         return "thin"
 
-    if "P625" in claims or any(k in desc_low for k in PLACE_KEYWORDS):
+    if PLACE_RE.search(combined):
         return "place"
 
     return "general"
@@ -200,15 +319,59 @@ def extract_sense_label(title: str, description: str) -> str:
         return m.group(1).strip().lower()
     desc = (description or "").strip()
     if desc:
-        # Keep first 3-4 words of Wikidata description (e.g., "chemical element with atomic number 80" -> "chemical element")
         short = re.split(r"[,;]| with | in the | of the | from ", desc, maxsplit=1)[0].strip().lower()
         words = short.split()
         return " ".join(words[:4]) if words else "general"
     return "primary"
 
 
+def _extract_lead_prose_aliases(
+    extract: str,
+    canonical_title: str,
+    entity_kind: EntityKind,
+    is_ambiguous: bool,
+    sense_label: str | None,
+) -> list[str]:
+    """Extract genuine synonyms and nicknames from Wikipedia's opening sentences (no typo redirects)."""
+    out: set[str] = set()
+    extract_head = (extract or "")[:650]
+
+    # 1. Explicit "also known as / also called / also spelled X, Y, and Z"
+    for aka_match in re.finditer(
+        r"(?:also\s+(?:known|called|spelled|named)(?:\s+as)?)\s+([A-Z][A-Za-z\-]+(?:(?:,\s*|\s+or\s+|\s+and\s+)[A-Z][A-Za-z\-]+){0,5})",
+        extract_head,
+    ):
+        chunk = aka_match.group(1)
+        for part in re.split(r",\s*|\s+or\s+|\s+and\s+", chunk):
+            clean_p = part.strip().lower()
+            if 3 <= len(clean_p) <= 30 and clean_p not in ("the", "and", "or"):
+                out.add(clean_p)
+
+    # 2. Explicit noun forms in opening definition ("referred to as cows ... referred to as bulls")
+    for ref_match in re.finditer(r"referred\s+to\s+as\s+([a-z][a-z\-]{2,18})", extract_head, re.IGNORECASE):
+        term = ref_match.group(1).strip().lower()
+        out.add(term)
+        out.add(singularize_query_term(term))
+
+    # 3. Living-person surname and quoted nickname ("Lionel Andrés 'Leo' Messi" -> "messi", "leo messi")
+    if entity_kind == "living_person":
+        base_title = re.sub(r"\s*\([^)]+\)", "", canonical_title).strip()
+        title_parts = re.findall(r"[a-z]+", base_title.lower())
+        if len(title_parts) >= 2 and len(title_parts[-1]) >= 4:
+            surname = title_parts[-1]
+            out.add(surname)
+            for nick_m in re.finditer(r"[\"“'‘]([A-Z][a-z]{1,14})[\"”'’]", extract_head[:240]):
+                nick = nick_m.group(1).strip().lower()
+                if nick and nick != surname:
+                    out.add(f"{nick} {surname}")
+
+    if is_ambiguous and sense_label and "planet" in sense_label.lower():
+        out -= CROSS_MYTH_PLANET_ALIASES
+    return sorted(out)
+
+
 class EvidenceRetriever:
-    """Resolves user topics via Wikidata + Wikipedia and extracts numbered evidence snippets."""
+    """Resolves user topics via Wikidata + Wikipedia and extracts multi-section evidence snippets."""
 
     def __init__(
         self,
@@ -219,7 +382,7 @@ class EvidenceRetriever:
         self.cache = cache
         self.max_senses = max_senses
         self._client = http_client or httpx.Client(
-            timeout=httpx.Timeout(15.0, connect=8.0),
+            timeout=httpx.Timeout(20.0, connect=8.0),
             headers={"User-Agent": WIKIMEDIA_USER_AGENT},
             follow_redirects=True,
         )
@@ -234,7 +397,6 @@ class EvidenceRetriever:
         cached = self.cache.get("wiki", cache_key)
         if cached is not None:
             return cached
-        # Polite pacing + automatic retry on Wikimedia 429/503 burst throttling
         time.sleep(0.35)
         for attempt in range(1, 5):
             resp = self._client.get(url, params=params)
@@ -289,6 +451,7 @@ class EvidenceRetriever:
         return data.get("entities") or {}
 
     def _fetch_wikipedia_article(self, title: str) -> dict[str, Any] | None:
+        """Fetch full plain-text Wikipedia article (no exchars 1,200-char clamp) with section markers and redirects."""
         data = self._get_json(
             "https://en.wikipedia.org/w/api.php",
             {
@@ -297,8 +460,7 @@ class EvidenceRetriever:
                 "redirects": 1,
                 "prop": "extracts|info|pageprops",
                 "explaintext": 1,
-                "exsectionformat": "plain",
-                "exchars": 11000,
+                "exsectionformat": "wiki",
                 "inprop": "url",
                 "format": "json",
             },
@@ -352,10 +514,18 @@ class EvidenceRetriever:
             enwiki = (sitelinks.get("enwiki") or {}).get("title")
             if not enwiki:
                 continue
-            label = ((ent.get("labels") or {}).get("en") or {}).get("value") or enwiki
+            label = ((ent.get("labels") or {}).get("en") or {}).get("value") or hit.get("label") or enwiki
             desc = ((ent.get("descriptions") or {}).get("en") or {}).get("value") or hit.get("description") or ""
             alias_objs = (ent.get("aliases") or {}).get("en") or []
-            aliases = sorted({label.lower(), enwiki.lower(), *(a["value"].lower() for a in alias_objs if "value" in a)})
+            wd_search_aliases = hit.get("aliases") or []
+            aliases = sorted(
+                {
+                    label.lower(),
+                    enwiki.lower(),
+                    *(a["value"].lower() for a in alias_objs if isinstance(a, dict) and "value" in a),
+                    *(str(a).lower() for a in wd_search_aliases if a),
+                }
+            )
             sitelink_count = len(sitelinks)
             alias_norms = {normalize_query_term(a) for a in aliases} | {
                 singularize_query_term(normalize_query_term(a)) for a in aliases
@@ -381,7 +551,6 @@ class EvidenceRetriever:
                 }
             )
 
-        # Fallback to Wikipedia opensearch if Wikidata had no enwiki-linked match
         if not candidates:
             fb_title = self._wikipedia_opensearch_title(raw_query)
             if not fb_title:
@@ -389,18 +558,27 @@ class EvidenceRetriever:
             page = self._fetch_wikipedia_article(fb_title)
             if not page or "disambiguation" in (page.get("pageprops") or {}):
                 return []
-            return [self._build_sense_from_page(raw_query=raw_query, page=page, cand=None, is_ambiguous=False)]
+            fb_qid = (page.get("pageprops") or {}).get("wikibase_item")
+            fb_cand: dict[str, Any] | None = None
+            if fb_qid:
+                fb_ent = self._get_wikidata_entities([fb_qid]).get(fb_qid) or {}
+                if fb_ent:
+                    alias_objs = (fb_ent.get("aliases") or {}).get("en") or []
+                    fb_cand = {
+                        "qid": fb_qid,
+                        "enwiki": str(page.get("title") or fb_title),
+                        "label": ((fb_ent.get("labels") or {}).get("en") or {}).get("value") or fb_title,
+                        "desc": ((fb_ent.get("descriptions") or {}).get("en") or {}).get("value") or "",
+                        "aliases": [a["value"].lower() for a in alias_objs if isinstance(a, dict) and "value" in a],
+                        "claims": fb_ent.get("claims") or {},
+                    }
+            return [self._build_sense_from_page(raw_query=raw_query, page=page, cand=fb_cand, is_ambiguous=False)]
 
-        # Detect genuine ambiguity (e.g., "Mercury" -> planet Q308, chemical element Q925, Roman god Q1150):
-        # Multiple distinct well-known entities (>= 35 sitelinks) sharing the exact normalized query name,
-        # AND either Wikidata flagged a disambiguation entry or the 2nd sense has >= 25% of top sitelinks
-        # and distinct parenthetical/domain meaning (avoiding trivial singular/plural duplicate items).
         exact_popular = [
             c for c in candidates if c["exact_name_match"] and c["sitelink_count"] >= 35
         ]
         exact_popular.sort(key=lambda c: c["sitelink_count"], reverse=True)
 
-        # Deduplicate by Wikipedia title
         seen_titles: set[str] = set()
         unique_exact: list[dict[str, Any]] = []
         for c in exact_popular:
@@ -411,8 +589,6 @@ class EvidenceRetriever:
         is_ambiguous = False
         chosen: list[dict[str, Any]] = []
         if len(unique_exact) >= 2:
-            # Check if direct Wikipedia title lookup lands on a disambiguation page (true ambiguity like "Mercury"),
-            # versus having a clear unparenthesized primary topic (like "Godzilla" vs its 1998/2014 film adaptations).
             direct_page = self._fetch_wikipedia_article(sing_q.title())
             wiki_is_disambig = bool(direct_page and "disambiguation" in (direct_page.get("pageprops") or {}))
             primary_unparen = "(" not in unique_exact[0]["enwiki"]
@@ -424,7 +600,6 @@ class EvidenceRetriever:
                 chosen = unique_exact[: self.max_senses]
 
         if not chosen:
-            # Pick best exact-name match by sitelinks, else top search candidate
             exact_any = [c for c in candidates if c["exact_name_match"]]
             pool = exact_any if exact_any else candidates
             pool.sort(key=lambda c: c["sitelink_count"], reverse=True)
@@ -457,7 +632,7 @@ class EvidenceRetriever:
         url = str(page.get("fullurl") or f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}")
         revid = str(page.get("lastrevid") or "unknown")
         extract = str(page.get("extract") or "")
-        sentences = split_into_evidence_sentences(extract, max_sentences=22)
+        sentences = split_into_evidence_sentences(extract, max_sentences=28)
 
         snippets: list[EvidenceSnippet] = []
         for idx, sent in enumerate(sentences, start=1):
@@ -471,7 +646,7 @@ class EvidenceRetriever:
                 )
             )
 
-        qid = (cand or {}).get("qid")
+        qid = (cand or {}).get("qid") or (page.get("pageprops") or {}).get("wikibase_item")
         desc = sanitize_untrusted_text((cand or {}).get("desc") or "")
         if qid and desc:
             snippets.append(
@@ -493,9 +668,15 @@ class EvidenceRetriever:
             sentence_count=len(sentences),
         )
         sense_label = extract_sense_label(title, desc) if is_ambiguous else None
-        aliases = list((cand or {}).get("aliases") or [title.lower(), normalize_query_term(raw_query)])
-        if normalize_query_term(raw_query) not in aliases:
-            aliases.append(normalize_query_term(raw_query))
+
+        alias_set = {
+            title.lower(),
+            normalize_query_term(raw_query),
+            *((cand or {}).get("aliases") or ()),
+            *_extract_lead_prose_aliases(extract, title, kind, is_ambiguous, sense_label),
+        }
+        if is_ambiguous and sense_label and "planet" in sense_label.lower():
+            alias_set -= CROSS_MYTH_PLANET_ALIASES
 
         return ResolvedTopicSense(
             raw_query=raw_query,
@@ -506,6 +687,6 @@ class EvidenceRetriever:
             wikipedia_revid=revid,
             entity_kind=kind,
             is_ambiguous_sense=is_ambiguous,
-            aliases=aliases,
+            aliases=sorted(a for a in alias_set if a),
             snippets=snippets,
         )

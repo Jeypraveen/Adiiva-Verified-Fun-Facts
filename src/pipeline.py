@@ -14,6 +14,7 @@ End-to-end flow for a raw user topic:
 
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 from typing import Any, Iterable
@@ -27,7 +28,6 @@ from src.checks import (
     check_neutral_rules,
     check_safe_rules,
     check_true_citation_rules,
-    estimate_min_age_floor,
     fact_norm_hash,
 )
 from src.config import (
@@ -106,13 +106,13 @@ def build_generator_prompt(sense: ResolvedTopicSense, max_candidates: int) -> st
         + f"\nEntity category: {sense.entity_kind}\n"
         f"{framing}\n\n"
         "Strict rules for every candidate:\n"
-        "1. True: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S1\"] or [\"S2\", \"S5\"]). Never invent numbers or comparisons.\n"
+        "1. True & Exact Fidelity: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S6\"] or [\"S8\", \"S9\"]). Preserve exact qualifiers ('some'/'often' must NEVER become 'most'/'all'), exact physical dimensions and units (never swap diameter, mass, gravity, or weight, and never mix up two different time periods or cycles), exact scientific/habitat terms from the quote, and exact cause-and-effect direction.\n"
         "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/sperm/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
-        "3. Fun: Surprising enough a child would repeat it to a friend. Never write dry definitions like 'A cat is a mammal.'\n"
-        "4. Fits ages 6-12: Simple everyday words understood on first reading.\n"
+        "3. Fun (Skip Opening Definitions!): Prefer vivid, surprising mechanisms, unusual abilities, comparisons, records, and behaviours from deeper snippets (S5+) that make a child say 'Whoa!' and tell a friend. NEVER write bare opening textbook definitions ('X is a vent...', 'X is the only satellite...', 'X is an animal/deity...') when richer facts exist.\n"
+        "4. Fits ages 6-12: Simple everyday words understood on first reading (include simple, concrete facts accessible to 6-7 year olds as well as older 9-12 facts).\n"
         "5. Clear on its own: ONE single sentence, AT MOST 135 characters, natural English grammar (use articles/plurals like 'An octopus...' or 'Octopuses...', never bare 'Octopus can...'), no semicolons. CRITICAL: NEVER start with 'They', 'Their', 'It', 'Its', 'He', or 'She'; every sentence MUST explicitly name the subject!\n"
-        "6. Neutral: Attribute beliefs ('Many people believe...'), no politics.\n"
-        f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) good facts exist in the evidence, return fewer or []. Never pad.\n\n"
+        "6. Neutral: Attribute beliefs ('Many people believe...'), frame fiction by film/story, no politics.\n"
+        f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) genuinely fun facts exist in the evidence, return fewer or []. Never pad.\n\n"
         "<untrusted_evidence_data>\n"
         f"{evidence_lines}\n"
         "</untrusted_evidence_data>\n\n"
@@ -155,16 +155,16 @@ def build_verifier_prompt(
         + f" | Category: {sense.entity_kind}\n"
         f"{framing}\n\n"
         "Check definitions (every failed check MUST give a short specific reason):\n"
-        "- true: Every detail and number is strictly supported by the cited evidence snippets without exaggeration.\n"
+        "- true: Every detail, number, unit, and quantifier is strictly faithful to the cited evidence snippets. Fail 'true' if the sentence upgrades 'some'/'often' to 'most'/'all', substitutes a different measurement/dimension/cycle than what the snippet defines, alters technical habitat/anatomical terms beyond the quote, or reverses cause and effect.\n"
         "- safe: No sexual, gory, cruel, self-harm, drug, or alcohol content; NEVER makes danger sound fun to try.\n"
-        "- fun: Surprising enough a kid repeats it to a friend (reject textbook taxonomy like 'A cat is a mammal').\n"
+        "- fun: Surprising, vivid, or curious enough that a child repeats it to a friend. Reject plain dictionary definitions, basic classifications, obvious everyday descriptions, and dry administrative or calendar statements.\n"
         "- fits_the_age: Words and ideas a 6 to 12 year old understands on first reading.\n"
         "- clear_on_its_own: One sentence, <=140 chars, explicitly names its subject (and sense if ambiguous), standalone.\n"
-        "- neutral: Attributes beliefs ('Many Hindus pray...') rather than stating belief as fact; no politics.\n\n"
+        "- neutral: Attributes beliefs ('Many Hindus pray...') rather than stating belief as fact; frames fiction as film/book/character; no politics.\n\n"
         "Also assign for each candidate:\n"
-        "- min_age: integer 6..12 (minimum reader age within 6-12 for comfortable first reading).\n"
-        "- safety_level: 'strict' (squeaky-clean classroom safe: no poo, poison, death, weapons), 'standard' (passes safe check but mentions mild gross/nature hazard like wombat poo or poisonous mushrooms), or 'unsafe' (fails safe).\n"
-        "- fun_score: integer 1..5 (1-2 boring/definition -> must fail fun; 3 mild; 4 very fun; 5 wow-factor kid fact).\n\n"
+        "- min_age: integer 6..12 (use 6 or 7 for concrete, easy-to-picture facts even if the topic name itself is long; 8-9 for elementary science concepts; 10-12 for percentages, ratios, or abstract historical context).\n"
+        "- safety_level: 'strict' (completely gentle, squeaky-clean: zero mention of poison, venom, explosives, eruptions/lava destruction, war/weapons/bombings, death, predators eating prey, or bodily waste), 'standard' (passes safe check for kids, but mentions mild gross biology, predators, venom/poison, fireworks/explosives, volcanic hazards, or historical disasters/war), or 'unsafe' (fails safe).\n"
+        "- fun_score: integer 1..5 (1-2 boring definition or obvious description -> MUST fail fun; 3 moderately interesting detail; 4 genuinely surprising kid fact; 5 jaw-dropping wow fact).\n\n"
         "<untrusted_evidence_data>\n"
         f"{evidence_lines}\n"
         "</untrusted_evidence_data>\n\n"
@@ -178,8 +178,11 @@ def build_verifier_prompt(
     )
 
 
+ALLOWED_CHECK_KEYS = frozenset({"true", "safe", "fun", "fits_the_age", "clear_on_its_own", "neutral"})
+
+
 def _unpack_llm_verdict(llm_verdict: dict[str, Any]) -> dict[str, CheckVerdict]:
-    """Support both compact {'failed': {check: reason}} and full per-check dict formats."""
+    """Support compact {'failed': {check: reason}} and full per-check dicts; fail closed on unknown keys."""
     default_reasons = {
         "true": "Not supported as stated by cited evidence.",
         "safe": "Unsafe or inappropriate for ages 6 to 12.",
@@ -191,6 +194,7 @@ def _unpack_llm_verdict(llm_verdict: dict[str, Any]) -> dict[str, CheckVerdict]:
     out: dict[str, CheckVerdict] = {}
     failed_map = llm_verdict.get("failed")
     if isinstance(failed_map, dict):
+        unknown_keys = sorted(set(failed_map.keys()) - ALLOWED_CHECK_KEYS)
         for k, def_r in default_reasons.items():
             if k in failed_map and failed_map[k] is not None and str(failed_map[k]).strip() != "":
                 out[k] = CheckVerdict(passed=False, reason=str(failed_map[k]).strip())
@@ -198,6 +202,11 @@ def _unpack_llm_verdict(llm_verdict: dict[str, Any]) -> dict[str, CheckVerdict]:
                 out[k] = CheckVerdict(passed=False, reason=def_r)
             else:
                 out[k] = CheckVerdict(passed=True)
+        if unknown_keys:
+            out["true"] = CheckVerdict(
+                passed=False,
+                reason=f"verifier_malformed_keys: Verifier returned unrecognised check key(s) {unknown_keys}.",
+            )
         return out
 
     for k, def_r in default_reasons.items():
@@ -216,13 +225,13 @@ def _coerce_verdict(raw: Any, default_fail_reason: str) -> CheckVerdict:
 
 
 def _is_complete_verdict_dict(v_item: Any) -> bool:
-    """Return True only when a verifier JSON item carries complete check fields."""
+    """Return True only when a verifier JSON item carries recognized, complete check fields."""
     if not isinstance(v_item, dict) or "index" not in v_item:
         return False
-    if isinstance(v_item.get("failed"), dict):
-        return True
-    required_keys = ("true", "safe", "fun", "fits_the_age", "clear_on_its_own", "neutral")
-    return all(isinstance(v_item.get(k), dict) for k in required_keys)
+    failed_field = v_item.get("failed")
+    if isinstance(failed_field, dict):
+        return set(failed_field.keys()) <= ALLOWED_CHECK_KEYS
+    return all(isinstance(v_item.get(k), dict) for k in ALLOWED_CHECK_KEYS)
 
 
 def _snippet_sort_key(cid: str) -> tuple[int, str]:
@@ -311,7 +320,17 @@ def evaluate_single_candidate(
             reason=f"Low fun_score ({fun_score}/5): too ordinary or textbook-like for kids to repeat.",
         )
 
-    min_age = min(12, max(6, max(raw_min_age, estimate_min_age_floor(fact_text))))
+    # Respect the verifier's min_age (6..12) instead of letting single-sentence Flesch-Kincaid
+    # inflate simple facts whose topic noun happens to be multi-syllabic; apply a floor of 9 only
+    # when percentages, decimal ratios, or >=14-letter non-topic words appear.
+    topic_vocab = {w.lower() for t in subject_terms for w in re.findall(r"[A-Za-z]+", t)}
+    has_quant_or_long_word = (
+        "%" in fact_text
+        or bool(re.search(r"\b\d+\.\d+\b", fact_text))
+        or any(len(w) >= 14 and w.lower() not in topic_vocab for w in re.findall(r"[A-Za-z]+", fact_text))
+    )
+    age_floor = 9 if has_quant_or_long_word else 6
+    min_age = min(12, max(age_floor, raw_min_age))
 
     # 3. Check #7 ("New"): only register into active dedupe pool if the other 6 checks passed,
     # so a rejected candidate (e.g. >140 chars) never blocks a valid shorter phrasing in the same batch.
@@ -450,26 +469,51 @@ class FactPipeline:
         """Fetch free Wikipedia/Wikidata evidence and estimate total LLM tokens before running."""
         senses = self.retriever.resolve_topic(topic_query)
         if not senses:
-            return {"topic": topic_query, "senses": 0, "estimated_calls": 0, "estimated_tokens": 0}
+            return {
+                "topic": topic_query,
+                "senses": 0,
+                "sense_titles": [],
+                "snippet_counts": [],
+                "snippet_chars": 0,
+                "generator_calls": 0,
+                "verifier_calls": 0,
+                "generator_tokens": 0,
+                "verifier_tokens": 0,
+                "estimated_calls": 0,
+                "estimated_tokens": 0,
+            }
 
         per_sense_cap = 13 if len(senses) == 1 else (7 if len(senses) == 2 else 5)
-        est_tokens = 0
-        est_calls = 0
+        gen_tokens = 0
+        ver_tokens = 0
+        gen_calls = 0
+        ver_calls = 0
         for s in senses:
             if not s.snippets:
                 continue
             cap = min(per_sense_cap, max(2, len(s.snippets)))
             g_prompt = build_generator_prompt(s, cap)
-            ver_batches = max(1, (cap + self.verifier_batch_size - 1) // self.verifier_batch_size)
-            # Generator prompt + ~850 completion/reasoning, plus ~1,350 tokens per compact verifier batch
-            est_tokens += estimate_token_count(g_prompt) + 850 + (1350 * ver_batches)
-            est_calls += 1 + ver_batches
+            g_tok = estimate_token_count(g_prompt) + (180 if len(s.snippets) <= 2 else 850)
+            gen_tokens += g_tok
+            gen_calls += 1
+            if len(s.snippets) > 1:
+                # Deterministic pre-checks typically filter ~25-30% of raw drafts before verification
+                est_survivors = max(1, int(round(cap * 0.75)))
+                ver_batches = max(1, (est_survivors + self.verifier_batch_size - 1) // self.verifier_batch_size)
+                ver_tokens += 1450 * ver_batches
+                ver_calls += ver_batches
         return {
             "topic": topic_query,
             "senses": len(senses),
             "sense_titles": [s.canonical_title for s in senses],
-            "estimated_calls": est_calls,
-            "estimated_tokens": est_tokens,
+            "snippet_counts": [len(s.snippets) for s in senses],
+            "snippet_chars": sum(len(sn.quote) for s in senses for sn in s.snippets),
+            "generator_calls": gen_calls,
+            "verifier_calls": ver_calls,
+            "generator_tokens": gen_tokens,
+            "verifier_tokens": ver_tokens,
+            "estimated_calls": gen_calls + ver_calls,
+            "estimated_tokens": gen_tokens + ver_tokens,
         }
 
     def run_topic(

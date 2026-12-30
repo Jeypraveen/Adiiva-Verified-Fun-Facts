@@ -277,6 +277,7 @@ class LLMClient:
         last_err = "unknown_error"
         for attempt in range(1, effective_retries + 1):
             t0 = time.perf_counter()
+            p_tok = c_tok = r_tok = t_tok = 0
             try:
                 resp = self._client.post(
                     "https://api.groq.com/openai/v1/chat/completions",
@@ -361,6 +362,11 @@ class LLMClient:
                         provider="groq",
                         model=model,
                         attempt=attempt,
+                        prompt_tokens=p_tok,
+                        completion_tokens=c_tok,
+                        reasoning_tokens=r_tok,
+                        total_tokens=t_tok,
+                        paid_cost_usd=compute_call_cost_usd(model, p_tok, c_tok) if (p_tok or c_tok) else 0.0,
                         latency_ms=latency_ms,
                         succeeded=False,
                         error_type=last_err,
@@ -426,6 +432,7 @@ class LLMClient:
                 # Gentle free-tier RPM pacing (~15 RPM cap on Google AI Studio Free Tier), outside latency timer
                 time.sleep(3.0)
             t0 = time.perf_counter()
+            p_tok = c_tok = r_tok = t_tok = 0
             try:
                 resp = self._client.post(
                     url,
@@ -509,6 +516,11 @@ class LLMClient:
                         provider="gemini",
                         model=model,
                         attempt=attempt,
+                        prompt_tokens=p_tok,
+                        completion_tokens=c_tok,
+                        reasoning_tokens=r_tok,
+                        total_tokens=t_tok,
+                        paid_cost_usd=compute_call_cost_usd(model, p_tok, c_tok) if (p_tok or c_tok) else 0.0,
                         latency_ms=latency_ms,
                         succeeded=False,
                         error_type=last_err,

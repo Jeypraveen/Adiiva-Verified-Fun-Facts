@@ -161,12 +161,16 @@ def create_app(
             lazy_pipeline_holder.append(FactPipeline(settings=cfg))
         return lazy_pipeline_holder[0]
 
+    def _safe_digest_eq(provided: str | None, expected: str | None) -> bool:
+        if not provided or not expected:
+            return False
+        return secrets.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
     def verify_admin_key(
         x_admin_key: str | None = Header(default=None),
     ) -> None:
-        """Strictly enforce ADMIN_API_KEY; REVIEWER_API_KEY is never accepted here."""
-        expected_admin = cfg.admin_api_key
-        if not expected_admin or not x_admin_key or not secrets.compare_digest(x_admin_key, expected_admin):
+        """Strictly enforce ADMIN_API_KEY; REVIEWER_API_KEY and non-ASCII invalid keys return 401."""
+        if not _safe_digest_eq(x_admin_key, cfg.admin_api_key):
             raise HTTPException(status_code=401, detail="Invalid or missing X-Admin-Key header.")
 
     def verify_generate_key(
@@ -175,15 +179,12 @@ def create_app(
         x_admin_key: str | None = Header(default=None),
     ) -> str:
         """Accept REVIEWER_API_KEY or ADMIN_API_KEY for POST /generate and return a hashed key bucket ID."""
-        expected_admin = cfg.admin_api_key
-        expected_reviewer = cfg.reviewer_api_key
-
-        if expected_admin and x_admin_key and secrets.compare_digest(x_admin_key, expected_admin):
+        if _safe_digest_eq(x_admin_key, cfg.admin_api_key) and x_admin_key is not None:
             digest = hashlib.sha256(f"admin:{x_admin_key}".encode("utf-8")).hexdigest()[:16]
             return f"admin:{digest}"
 
         candidate_rev = x_reviewer_key or x_api_key or x_admin_key
-        if expected_reviewer and candidate_rev and secrets.compare_digest(candidate_rev, expected_reviewer):
+        if _safe_digest_eq(candidate_rev, cfg.reviewer_api_key) and candidate_rev is not None:
             digest = hashlib.sha256(f"reviewer:{candidate_rev}".encode("utf-8")).hexdigest()[:16]
             return f"reviewer:{digest}"
 
@@ -332,11 +333,18 @@ def create_app(
 
         try:
             pipe = get_pipeline()
-            existing_rows = catalogue.db.query_all("SELECT fact_text FROM facts WHERE status = 'active'")
+            # Scope existing-fact embedding to matching topic(s) only (global exact duplicates are
+            # caught by facts.norm_hash UNIQUE), keeping /generate RAM O(1) inside 512 MB containers.
+            snap = catalogue._get_l1()
+            m_res = snap.matcher.match(req.topic)
+            topic_facts: list[str] = []
+            if m_res.matched_topic_ids and m_res.match_strategy in ("exact_alias", "stemmed_alias"):
+                for tid in m_res.matched_topic_ids:
+                    topic_facts.extend(f["fact_text"] for f in snap.active_facts_by_topic.get(tid, ()))
             res = pipe.run_topic(
                 req.topic,
-                catalogue_existing_facts=[r["fact_text"] for r in existing_rows],
-                dedupe_scope="catalogue",
+                catalogue_existing_facts=topic_facts,
+                dedupe_scope="catalogue" if topic_facts else "batch_only",
             )
         except (RuntimeError, httpx.HTTPError):
             # Upstream (Wikipedia / Groq / Turso) failed: refund this caller's quota slot and return a
@@ -359,7 +367,6 @@ def create_app(
                 catalogue.ingest_candidate(k)
             for rej in res.rejected_candidates:
                 catalogue.ingest_candidate(rej)
-        catalogue.store_cached_topic_run(req.topic, res)
         metrics.record_generate("live")
         return res
 

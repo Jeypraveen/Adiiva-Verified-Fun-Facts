@@ -30,9 +30,18 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from src.checks import DedupeChecker, fact_norm_hash
+from src.checks import (
+    DedupeChecker,
+    check_clear_on_its_own_rules,
+    check_fits_age_rules,
+    check_fun_rules,
+    check_neutral_rules,
+    check_safe_rules,
+    fact_norm_hash,
+)
 from src.config import Settings
 from src.db import DatabaseBackend, LocalSQLiteBackend, TursoHTTPBackend
+from src.evidence import CROSS_MYTH_PLANET_ALIASES
 from src.matcher import TopicMatcher, normalize_alias_key
 from src.models import EvidenceSnippet, FactCandidateRecord, SevenChecks, TopicRunResult
 
@@ -129,10 +138,6 @@ class CatalogueService:
         self.use_embeddings_for_ingest_dedupe = use_embeddings_for_ingest_dedupe
         self._cache_lock = threading.RLock()
         self._l1: _L1Snapshot | None = None
-        # Bounded write-through seen cache (avoids an extra SELECT round-trip per fetch for active readers)
-        self._reader_seen_cache: dict[str, set[str]] = {}
-        # Fast topic-run cache so repeated POST /generate on known topics returns immediately with 0 LLM calls
-        self._topic_run_cache: dict[str, TopicRunResult] = {}
 
     def warm_cache(self) -> None:
         self._get_l1()
@@ -140,37 +145,22 @@ class CatalogueService:
     def invalidate_cache(self) -> None:
         with self._cache_lock:
             self._l1 = None
-            self._topic_run_cache.clear()
-
-    def store_cached_topic_run(self, topic_query: str, result: TopicRunResult) -> None:
-        norm = normalize_alias_key(topic_query)
-        if not norm:
-            return
-        with self._cache_lock:
-            if len(self._topic_run_cache) > 500:
-                self._topic_run_cache.clear()
-            self._topic_run_cache[norm] = result
 
     def get_cached_topic_run(self, topic_query: str) -> TopicRunResult | None:
-        """Return an immediate 0-LLM TopicRunResult if the topic is already in memory or the durable catalogue."""
+        """Return an immediate 0-LLM TopicRunResult if active facts already exist in the durable catalogue.
+
+        Design guarantees:
+        - Reads active facts plus stored rejected audit records and real production cost from DB.
+        - Returns None when 0 active facts exist (so a 0-kept topic or a fully-recalled topic is
+          never permanently frozen as cached).
+        - Respects recalls across multi-worker deployments without unbounded per-worker memory caches.
+        """
         norm = normalize_alias_key(topic_query)
         if not norm:
             return None
 
-        with self._cache_lock:
-            mem = self._topic_run_cache.get(norm)
-        if mem is not None:
-            return mem.model_copy(
-                update={
-                    "topic_query": topic_query,
-                    "cached_result": True,
-                    "call_ledger": [],
-                }
-            )
-
         snap = self._get_l1()
         m_res = snap.matcher.match(topic_query)
-        # Only exact/alias or plural stem matches count as already-generated topics (never fuzzy typo guesses)
         if not m_res.matched_topic_ids or m_res.match_strategy not in ("exact_alias", "stemmed_alias"):
             return None
 
@@ -186,17 +176,26 @@ class CatalogueService:
             """,
             list(m_res.matched_topic_ids),
         )
+        if not rows:
+            return None
 
         resolved_senses: list[str] = []
+        canonical_titles: list[str] = []
+        meta_by_title: dict[str, dict[str, Any]] = {}
         for tid in m_res.matched_topic_ids:
             t_meta = snap.topics_by_id.get(tid)
             if t_meta:
                 title = t_meta["canonical_title"]
                 s_lbl = t_meta["sense_label"]
                 resolved_senses.append(f"{title} ({s_lbl})" if s_lbl else title)
+                canonical_titles.append(title)
+                meta_by_title[title] = t_meta
 
         kept_records: list[FactCandidateRecord] = []
+        run_ids: list[str] = []
         for rank_idx, row in enumerate(rows, start=1):
+            if row["run_id"] not in run_ids:
+                run_ids.append(row["run_id"])
             ev_list = [EvidenceSnippet.model_validate(e) for e in json.loads(row["evidence_json"])]
             checks_obj = SevenChecks.model_validate_json(row["checks_json"])
             kept_records.append(
@@ -223,15 +222,75 @@ class CatalogueService:
                 )
             )
 
+        rejected_records: list[FactCandidateRecord] = []
+        if canonical_titles:
+            t_ph = ", ".join("?" for _ in canonical_titles)
+            rej_rows = self.db.query_all(
+                f"""
+                SELECT run_id, topic_query, resolved_topic, fact_text, checks_json,
+                       rejection_reasons_json, evidence_json, cost_usd
+                FROM candidate_audit
+                WHERE decision = 'rejected' AND resolved_topic IN ({t_ph})
+                ORDER BY created_at DESC
+                LIMIT 40
+                """,
+                canonical_titles,
+            )
+            seen_rej_texts: set[str] = set()
+            for rr in rej_rows:
+                if rr["fact_text"] in seen_rej_texts:
+                    continue
+                seen_rej_texts.add(rr["fact_text"])
+                t_meta = meta_by_title.get(rr["resolved_topic"], {})
+                ev_list = [EvidenceSnippet.model_validate(e) for e in json.loads(rr["evidence_json"])]
+                checks_obj = SevenChecks.model_validate_json(rr["checks_json"])
+                reasons_list = json.loads(rr["rejection_reasons_json"]) or checks_obj.failure_reasons()
+                rejected_records.append(
+                    FactCandidateRecord(
+                        run_id=rr["run_id"],
+                        topic_query=topic_query,
+                        resolved_topic=rr["resolved_topic"],
+                        sense_label=t_meta.get("sense_label"),
+                        entity_kind=t_meta.get("entity_kind") or "general",
+                        wikidata_qid=t_meta.get("wikidata_qid"),
+                        fact_text=rr["fact_text"],
+                        decision="rejected",
+                        rank=None,
+                        checks=checks_obj,
+                        rejection_reasons=reasons_list,
+                        evidence=ev_list,
+                        direct_cost_usd=float(rr["cost_usd"] or 0.0),
+                        allocated_cost_per_kept_usd=None,
+                        generator_model=kept_records[0].generator_model,
+                        verifier_model=kept_records[0].verifier_model,
+                    )
+                )
+
+        # Compute stored production cost from kept allocated costs (or direct costs fallback)
+        alloc_vals = [
+            float(k.allocated_cost_per_kept_usd)
+            for k in kept_records
+            if k.allocated_cost_per_kept_usd is not None and float(k.allocated_cost_per_kept_usd) > 0
+        ]
+        if alloc_vals:
+            total_cost = round(sum(alloc_vals), 6)
+        else:
+            total_cost = round(
+                sum(k.direct_cost_usd for k in kept_records) + sum(r.direct_cost_usd for r in rejected_records),
+                6,
+            )
+        per_1k = round((total_cost / len(kept_records)) * 1000.0, 4) if kept_records and total_cost > 0 else None
+
         return TopicRunResult(
-            run_id=rows[0]["run_id"] if rows else "run_cached",
+            run_id=run_ids[0] if run_ids else "run_cached",
             topic_query=topic_query,
             is_ambiguous=m_res.ambiguous,
             resolved_senses=resolved_senses,
             kept_facts=kept_records,
-            rejected_candidates=[],
+            rejected_candidates=rejected_records,
             call_ledger=[],
-            total_cost_usd=0.0,
+            total_cost_usd=total_cost,
+            cost_per_1000_kept_usd=per_1k,
             cached_result=True,
         )
 
@@ -319,14 +378,21 @@ class CatalogueService:
         ]
         if raw_query:
             alias_pairs.append((raw_query, "raw_query"))
+        if entity_kind == "living_person":
+            parts = re.findall(r"[a-z]+", base_title.lower())
+            if len(parts) >= 2 and len(parts[-1]) >= 4:
+                alias_pairs.append((parts[-1], "person_surname"))
         for ext in extra_aliases:
             if ext:
                 alias_pairs.append((ext, "wikidata_alias"))
 
+        is_planet_sense = bool(sense_label and "planet" in sense_label.lower())
         seen_norms: set[str] = set()
         for raw_a, src in alias_pairs:
             norm_a = normalize_alias_key(raw_a)
             if not norm_a or len(norm_a) > 60 or norm_a in seen_norms:
+                continue
+            if is_planet_sense and norm_a in CROSS_MYTH_PLANET_ALIASES:
                 continue
             seen_norms.add(norm_a)
             stmts.append(
@@ -368,6 +434,32 @@ class CatalogueService:
             reasons = record.rejection_reasons or record.checks.failure_reasons()
             self._insert_audit(record, decision="rejected", reasons=reasons, created_at=now)
             return False, "; ".join(reasons) or "Failed verification checks.", None
+
+        # Never trust caller-supplied check booleans blindly: enforce deterministic hard-veto checks at ingest boundary
+        subj_terms = [record.resolved_topic, record.topic_query, *extra_aliases]
+        boundary_failures: list[str] = []
+        for chk_name, verdict in (
+            (
+                "clear_on_its_own",
+                check_clear_on_its_own_rules(
+                    fact_text=record.fact_text,
+                    subject_terms=subj_terms,
+                    is_ambiguous_sense=bool(record.sense_label),
+                    sense_label=record.sense_label,
+                ),
+            ),
+            ("safe", check_safe_rules(record.fact_text)),
+            ("fits_the_age", check_fits_age_rules(record.fact_text, topic_terms=subj_terms)),
+            ("fun", check_fun_rules(record.fact_text)),
+            ("neutral", check_neutral_rules(record.fact_text, record.entity_kind)),
+        ):
+            if not verdict.passed:
+                boundary_failures.append(f"{chk_name}: {verdict.reason}")
+        if not record.evidence:
+            boundary_failures.append("true: Missing supporting evidence citation.")
+        if boundary_failures:
+            self._insert_audit(record, decision="rejected", reasons=boundary_failures, created_at=now)
+            return False, "; ".join(boundary_failures), None
 
         # Catalogue boundary near-duplicate refusal (checks all stored facts on this topic + global exact hash)
         n_hash = fact_norm_hash(record.fact_text)
@@ -688,21 +780,12 @@ class CatalogueService:
                 server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             )
 
-        # Exclude facts already seen by this reader (read-through L1 cache, durable DB source of truth)
-        with self._cache_lock:
-            cached_seen = self._reader_seen_cache.get(reader_id)
-        if cached_seen is None:
-            seen_rows = self.db.query_all(
-                "SELECT fact_id FROM reader_seen WHERE reader_id = ?",
-                [reader_id],
-            )
-            seen_ids = {r["fact_id"] for r in seen_rows}
-            with self._cache_lock:
-                if len(self._reader_seen_cache) > 10_000:
-                    self._reader_seen_cache.clear()
-                self._reader_seen_cache[reader_id] = set(seen_ids)
-        else:
-            seen_ids = set(cached_seen)
+        # Read durable reader_seen from DB and claim unseen facts atomically with refill on lost races
+        seen_rows = self.db.query_all(
+            "SELECT fact_id FROM reader_seen WHERE reader_id = ?",
+            [reader_id],
+        )
+        seen_ids = {r["fact_id"] for r in seen_rows}
         unseen = [f for f in filtered if f["fact_id"] not in seen_ids]
 
         if not unseen:
@@ -721,23 +804,37 @@ class CatalogueService:
 
         # Rank best facts first across matched senses: fun_score DESC, deterministic fact_id ASC
         unseen.sort(key=lambda r: (-int(r["fun_score"]), str(r["fact_id"])))
-        chosen = unseen[: min(10, max(1, limit))]
-
-        # Synchronously persist reader_seen (write-through to DB + L1 cache) so restarts never repeat a fact
+        target_k = min(10, max(1, limit))
+        chosen: list[dict[str, Any]] = []
+        cursor = 0
         now = utc_now_iso()
-        self.db.execute_batch(
-            [
-                (
-                    "INSERT OR IGNORE INTO reader_seen (reader_id, fact_id, seen_at) VALUES (?, ?, ?)",
-                    [reader_id, f["fact_id"], now],
-                )
-                for f in chosen
-            ]
-        )
-        with self._cache_lock:
-            bucket = self._reader_seen_cache.setdefault(reader_id, set())
-            for f in chosen:
-                bucket.add(f["fact_id"])
+
+        while len(chosen) < target_k and cursor < len(unseen):
+            need = target_k - len(chosen)
+            attempt_slice = unseen[cursor : cursor + need]
+            cursor += len(attempt_slice)
+            won_ids = self.db.claim_unseen_facts(
+                reader_id=reader_id,
+                fact_ids=[str(f["fact_id"]) for f in attempt_slice],
+                seen_at=now,
+            )
+            for f in attempt_slice:
+                if str(f["fact_id"]) in won_ids:
+                    chosen.append(f)
+
+        if not chosen:
+            return FetchResponse(
+                query=topic,
+                reader_id=reader_id,
+                hit=False,
+                miss_reason="all_seen",
+                match_strategy=m_res.match_strategy,
+                matched_topic_ids=m_res.matched_topic_ids,
+                ambiguous=m_res.ambiguous,
+                available_senses=m_res.available_senses,
+                facts=[],
+                server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            )
 
         served = [
             ServedFact(
@@ -813,16 +910,23 @@ class CatalogueService:
                 )
 
             base_title = re.sub(r"\s*\([^)]+\)", "", rec.resolved_topic).strip()
-            extra = qid_aliases.get(rec.wikidata_qid or "", [])
+            extra = list(qid_aliases.get(rec.wikidata_qid or "") or qid_aliases.get(f"title:{rec.resolved_topic}", []))
             alias_pairs = [
                 (rec.resolved_topic, "canonical"),
                 (base_title, "canonical_base"),
                 (rec.topic_query, "raw_query"),
                 *((a, "wikidata_alias") for a in extra if a),
             ]
+            if rec.entity_kind == "living_person":
+                parts = re.findall(r"[a-z]+", base_title.lower())
+                if len(parts) >= 2 and len(parts[-1]) >= 4:
+                    alias_pairs.append((parts[-1], "person_surname"))
+            is_planet_sense = bool(rec.sense_label and "planet" in rec.sense_label.lower())
             for raw_a, src in alias_pairs:
                 norm_a = normalize_alias_key(raw_a)
                 if not norm_a or len(norm_a) > 60 or (norm_a, topic_id) in seen_alias_pairs:
+                    continue
+                if is_planet_sense and norm_a in CROSS_MYTH_PLANET_ALIASES:
                     continue
                 seen_alias_pairs.add((norm_a, topic_id))
                 batch_stmts.append(
