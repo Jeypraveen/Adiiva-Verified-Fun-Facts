@@ -553,3 +553,87 @@ def test_classifier_boundaries_multisection_sampling_unknown_verdict_keys_and_pa
     assert len(ledger) == 1
     assert ledger[0].succeeded is False
     assert ledger[0].prompt_tokens == 400 and ledger[0].completion_tokens == 200 and ledger[0].paid_cost_usd > 0.0
+
+
+def test_judge_saves_each_batch_resumes_after_interruption_and_covers_22_verdicts(tmp_path: Path) -> None:
+    from src.judge import JUDGE_MAX_OUTPUT_TOKENS, audit_pool_with_batch_resume
+    from src.models import CallCostRecord
+
+    assert JUDGE_MAX_OUTPUT_TOKENS >= 4096
+
+    pool = [_candidate("koala", f"Koalas sleep for {i} hours on eucalyptus branch {i}.") for i in range(1, 26)]
+    ckpt = tmp_path / "judge_ckpt.json"
+
+    class InterruptibleFakeJudgeLLM:
+        def __init__(self, fail_on_call: int | None = None) -> None:
+            self.fail_on_call = fail_on_call
+            self.calls = 0
+            self.batch_sizes_seen: list[int] = []
+            self.max_tokens_seen: list[int] = []
+
+        def complete_json(
+            self,
+            *,
+            stage: str,
+            model: str,
+            prompt: str,
+            ledger: list[CallCostRecord],
+            max_output_tokens: int = 1800,
+            **_: object,
+        ) -> dict:
+            assert stage == "eval_judge"
+            self.calls += 1
+            self.max_tokens_seen.append(max_output_tokens)
+            # Count how many numbered items (0..N-1) are in this batch prompt
+            n_items = sum(1 for line in prompt.splitlines() if '. subject="' in line)
+            self.batch_sizes_seen.append(n_items)
+            if self.fail_on_call is not None and self.calls == self.fail_on_call:
+                raise RuntimeError("Simulated HTTP 429 daily RPD limit on batch 2")
+            ledger.append(
+                CallCostRecord(
+                    stage="eval_judge",
+                    provider="gemini",
+                    model=model,
+                    prompt_tokens=1500,
+                    completion_tokens=600,
+                    total_tokens=2100,
+                    succeeded=True,
+                )
+            )
+            return {
+                "audits": [
+                    {"index": i, "failed": {} if i % 5 != 0 else {"fun": "Dry test line"}}
+                    for i in range(n_items)
+                ]
+            }
+
+    # Run 1: Batch 1 (22 items) succeeds and checkpoints; Batch 2 (3 items) throws 429
+    llm_run1 = InterruptibleFakeJudgeLLM(fail_on_call=2)
+    ledger1: list[CallCostRecord] = []
+    with pytest.raises(RuntimeError, match="429"):
+        audit_pool_with_batch_resume(
+            pool=pool,
+            llm=llm_run1,  # type: ignore[arg-type]
+            ledger=ledger1,
+            checkpoint_path=ckpt,
+            batch_size=22,
+        )
+    assert ckpt.exists()
+    assert llm_run1.batch_sizes_seen == [22, 3]
+    assert all(mt >= 4096 for mt in llm_run1.max_tokens_seen)
+
+    # Run 2 (Resume): Batch 1's 22 verdicts load from ckpt; ONLY the remaining 3 items call the LLM!
+    llm_run2 = InterruptibleFakeJudgeLLM(fail_on_call=None)
+    ledger2: list[CallCostRecord] = []
+    verdicts = audit_pool_with_batch_resume(
+        pool=pool,
+        llm=llm_run2,  # type: ignore[arg-type]
+        ledger=ledger2,
+        checkpoint_path=ckpt,
+        batch_size=22,
+    )
+    assert llm_run2.calls == 1
+    assert llm_run2.batch_sizes_seen == [3]
+    assert len(verdicts) == 25
+    assert verdicts[0] == {"fun": "Dry test line"}
+    assert verdicts[1] == {}
