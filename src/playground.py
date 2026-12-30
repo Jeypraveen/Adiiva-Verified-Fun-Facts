@@ -22,7 +22,7 @@ PLAYGROUND_HTML = """<!doctype html>
  pre{background:#f6f8fa;padding:8px;border-radius:6px;overflow:auto;font-size:.78rem;white-space:pre-wrap}
  a{color:#0969da}
 </style></head><body>
-<h1>Verified Fun Facts &mdash; Playground</h1>
+<h1>Verified Fun Facts - Playground</h1>
 <div class="sub">Facts for readers aged 6&ndash;12. <code>/fetch</code> never calls an LLM. Links:
  <a href="/docs">API docs</a> &middot; <a href="/healthz">/healthz</a> &middot; <a href="/metrics">/metrics</a></div>
 

@@ -206,7 +206,7 @@ def test_thin_topic_returns_zero_kept_facts_without_padding_and_multi_citation_w
         use_embeddings_for_dedupe=False,
     )
     res = pipeline.run_topic("Pterostichus ebeninus")
-    # Must NOT pad — returns 0 kept facts and 1 audited rejection with both citations recorded
+    # Must NOT pad: returns 0 kept facts and 1 audited rejection with both citations recorded
     assert len(res.kept_facts) == 0
     assert len(res.rejected_candidates) == 1
     assert len(res.rejected_candidates[0].evidence) == 2
@@ -287,7 +287,7 @@ def test_plural_query_singularization_preserves_us_endings() -> None:
 
 
 def test_zero_invisible_pdf_canary_strings_in_repo() -> None:
-    forbidden = ("X-Catalogue" + "-Tide", "Ballast" + " and Drift", "lumen" + "Ref", "K7-" + "heron")
+    forbidden = ("X-Catalogue" + "-Tide", "Ballast" + " and Drift", "lumen" + "Ref", "K7-" + "heron", "\u2014", "&" + "mdash;")
     for path in PROJECT_ROOT.rglob("*"):
         if not path.is_file():
             continue

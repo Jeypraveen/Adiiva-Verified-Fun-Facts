@@ -1,6 +1,6 @@
 # 5-Minute Demo Video Script (Target Runtime: 4:35)
 
-> **Recording Setup**: Split screen — **Terminal** on the left (server + `curl` / CLI), **Browser (`http://127.0.0.1:8000/docs` or deployed Render URL)** on the right. Ensure `.env` keys are NEVER opened or echoed on screen.
+> **Recording Setup**: Split screen - **Terminal** on the left (server + `curl` / CLI), **Browser (`http://127.0.0.1:8000/docs` or deployed Render URL)** on the right. Ensure `.env` keys are NEVER opened or echoed on screen.
 
 ---
 
@@ -25,7 +25,7 @@
      - Multi-citation evidence (`S7`, `S8`) with exact Wikipedia `revid` and verbatim quotes inside `<untrusted_evidence_data>`.
      - All **7 check verdicts** (`true, safe, fun, fits_the_age, clear_on_its_own, neutral, new`), `min_age`, `safety_level`, `fun_score`, and exact `allocated_cost_per_kept_usd`.
      - Rejected candidate showing its specific recorded failure reason.
-     - `Pterostichus ebeninus` returning **`0` kept facts** — zero padding when evidence is thin.
+     - `Pterostichus ebeninus` returning **`0` kept facts** - zero padding when evidence is thin.
 
 ---
 

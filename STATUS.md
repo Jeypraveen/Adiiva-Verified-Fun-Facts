@@ -1,8 +1,8 @@
-# Project Handoff Status — Verified Fun Facts at Scale
+# Project Handoff Status - Verified Fun Facts at Scale
 
 **Snapshot Date**: `2026-12-30` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
 **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
-**Current Stage**: Phases A–E + Fixes 1–3 + production hardening (playground UI at `/`, `/metrics`, idempotent recall, Turso retry, 503 + quota refund, security headers, CI, Dockerfile) **complete & verified offline** (`28/28` tests passing; Docker image **not built/verified** — daemon was not running); Live Render launch, demo video, and final submission audit **remaining**.
+**Current Stage**: Phases A–E + Fixes 1–3 + production hardening (playground UI at `/`, `/metrics`, idempotent recall, Turso retry, 503 + quota refund, security headers, CI, Dockerfile) **complete & verified offline** (`28/28` tests passing; Docker image **not built/verified** - daemon was not running); Live Render launch, demo video, and final submission audit **remaining**.
 
 ---
 
@@ -24,31 +24,31 @@ An end-to-end pipeline (**Part 1**), low-latency restart-durable catalogue and z
 - **External Evidence Providers**: **Wikidata MediaWiki API** (`wbsearchentities`, `wbgetentities`) and **English Wikipedia MediaWiki API** (`extracts`, `opensearch`).
 - **LLM Providers & Models**:
   - **Groq (`api.groq.com`)**:
-    - `openai/gpt-oss-20b` — Primary pipeline candidate generator (`reasoning_effort="low"`, `reasoning_format="parsed"`); also benchmarked solo.
-    - `openai/gpt-oss-120b` — Primary pipeline batched verifier (`reasoning_effort="low"`, `reasoning_format="parsed"`).
-    - `qwen/qwen3.8-27b` — Part 3 benchmark participant (`reasoning_effort="none"`).
+    - `openai/gpt-oss-20b` - Primary pipeline candidate generator (`reasoning_effort="low"`, `reasoning_format="parsed"`); also benchmarked solo.
+    - `openai/gpt-oss-120b` - Primary pipeline batched verifier (`reasoning_effort="low"`, `reasoning_format="parsed"`).
+    - `qwen/qwen3.8-27b` - Part 3 benchmark participant (`reasoning_effort="none"`).
   - **Google AI Studio / Gemini Developer API (`generativelanguage.googleapis.com`)**:
-    - `gemini-3.5-flash-lite` — Part 3 secondary-provider benchmark participant (Gemini `2.5` models are explicitly blocked in `src/config.py`).
-    - `gemini-3.8-flash` — Strictly isolated external evaluation judge (*"judge agreement"*, blocked from running inside the pipeline by `validate_allowed_model()`).
+    - `gemini-3.5-flash-lite` - Part 3 secondary-provider benchmark participant (Gemini `2.5` models are explicitly blocked in `src/config.py`).
+    - `gemini-3.8-flash` - Strictly isolated external evaluation judge (*"judge agreement"*, blocked from running inside the pipeline by `validate_allowed_model()`).
 - **AI Coding Assistant Disclosure**: **Google Antigravity** was used across PDF forensic inspection, scaffolding, module/test authoring, benchmark/evaluation runners, and documentation under author direction and empirical overrides; full phase log is maintained in `AI_USAGE.md`.
 
 ---
 
 ## 2. Build Workflow, Git History & Key Design Decisions
 
-1. **Phase A — Forensic PDF Audit & Architecture (`2026-12-29`, pre-repo)**:
+1. **Phase A - Forensic PDF Audit & Architecture (`2026-12-29`, pre-repo)**:
    - Scanned all `299` PDF `xref` objects of the assignment PDF with `PyMuPDF`. Discovered three `0.75pt` white (`rgb(255,255,255)`) prompt-injection strings invisible on rendered pages 2–3. Decided to treat **only visible PDF text** as requirements (`docs/requirements.md`), enforce absence of the hidden tokens via an automated unit test, and include a single disclosure sentence in `docs/design_note.md`.
    - Dropped retired/Enterprise-only Groq models (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`, `llama-4-scout`), added Gemini as a second provider, and selected Turso Cloud SQLite so recalls and reader history survive container restarts.
-2. **Commit `423cdce` (`2026-12-29 21:18:42 +0530`) — Phase B: Part 1 & 10 Sample Topics**:
+2. **Commit `423cdce` (`2026-12-29 21:18:42 +0530`) - Phase B: Part 1 & 10 Sample Topics**:
    - Built `docs/requirements.md`, `.gitignore`, `.env.example`, `AI_USAGE.md`, `src/config.py`, `src/models.py`, `src/cache.py`, `src/llm_client.py`, `src/evidence.py`, `src/checks.py`, `src/pipeline.py`, `scripts/generate_samples.py`, and 15 offline unit tests.
    - Generated `samples/ten_topics.jsonl` (`94` candidates: `68` kept, `26` rejected).
    - *Key refinements*: Added plural singularization before Wikidata search (fixing `"volcanoes"` resolving to a minor-league baseball team instead of `Volcano`), Wikipedia disambiguation-page detection (`"Mercury"` 3-sense split vs `"Godzilla"` primary topic), lead-sentence deity detection (`"Ganesha"`), `$0` deterministic pre-filtering before `120B` verification, and compact verifier failure-only wire JSON (cutting cost/1K kept facts from `$0.438` down to `$0.162`).
-3. **Commit `468ad19` (`2026-12-29 21:26:25 +0530`) — Phase C: Part 2 Catalogue & Fetch**:
+3. **Commit `468ad19` (`2026-12-29 21:26:25 +0530`) - Phase C: Part 2 Catalogue & Fetch**:
    - Built `src/db.py`, `src/matcher.py`, `src/catalogue.py`, `src/api.py`, `samples/wikidata_aliases.json`, and `tests/test_catalogue_and_fetch.py` (`19` offline tests + live Turso restart-persistence drill).
    - *Trade-off chosen*: Synchronous write-through of `reader_seen` (plus L1 read-through cache) instead of async write-behind, trading `~10–20 ms` co-located DB write latency for zero repeat-fact risk on process crash.
-4. **Commit `f7396e3` (`2026-12-30 01:01:36 +0530`) — Phase D: Benchmark, Evaluation & Load Test**:
+4. **Commit `f7396e3` (`2026-12-30 01:01:36 +0530`) - Phase D: Benchmark, Evaluation & Load Test**:
    - Built and executed `scripts/run_benchmark.py`, `scripts/run_evaluation.py`, `scripts/locustfile.py`, `scripts/run_load_test.py`, and `tests/test_results_integrity.py` (`21` offline tests), writing measured results to `results/*.json`.
-5. **Commit `e28ae9d` (`2026-12-30 01:06:22 +0530`) — Phase E: Documentation**:
+5. **Commit `e28ae9d` (`2026-12-30 01:06:22 +0530`) - Phase E: Documentation**:
    - Authored `README.md`, `docs/design_note.md` (`1,614` words, $\le 4$ pages), `docs/evaluation_and_benchmark.md`, `docs/demo_script.md`, updated `AI_USAGE.md`, and expanded `pytest` to `22` tests.
 
 ---
@@ -69,7 +69,7 @@ flowchart LR
         N -->|Fail w/ reason| A
     end
 
-    subgraph P2["Part 2: Store & Fetch (GET /fetch — Zero LLM Calls)"]
+    subgraph P2["Part 2: Store & Fetch (GET /fetch - Zero LLM Calls)"]
         F["GET /fetch"] --> M["TopicMatcher (Exact + Alias + SymSpell + Valid-Word Guard)"]
         M -->|No match| X["Fast Miss (<0.04 ms p99)"]
         M -->|Topic ID(s)| L1["L1 Active Facts Cache (fun_score DESC)"]
@@ -84,42 +84,42 @@ flowchart LR
 ```
 
 ### One-Line Purpose of Every File and Folder
-- `.env.example` — Template of environment variable names (no real keys).
-- `.gitignore` — Excludes `.env*`, `*.pdf`, `.cache/`, `*.db*`, `*.zip`, `node_modules/`, `.venv/`, and model weights.
-- `AI_USAGE.md` — Phase-by-phase disclosure of Google Antigravity usage and author overrides.
-- `README.md` — Setup, local run commands, API `curl` guide, stack/model/provider disclosure, and limitations.
-- `STATUS.md` — This verified engineering handoff document.
-- `requirements.txt` — Python package dependencies.
-- `docs/requirements.md` — Visible assignment requirements source of truth.
-- `docs/design_note.md` — $\le 4$-page architecture note, scale design, monthly cost projections, and trade-offs.
-- `docs/evaluation_and_benchmark.md` — Measured Precision/Recall judge agreement, cost breakdown, load test, 4-model benchmark, and failure modes.
-- `docs/demo_script.md` — Time-boxed `4:35` demo video script.
-- `samples/ten_topics.jsonl` — 94-line Part 1 sample output (`68` kept, `26` rejected) across 10 topics.
-- `samples/wikidata_aliases.json` — Programmatically exported Wikidata synonyms for offline catalogue seeding.
-- `results/benchmark_results.json` — Measured 4-configuration Part 3 benchmark output across 8 topics.
-- `results/evaluation_results.json` — Measured `gemini-3.8-flash` judge agreement, stage cost breakdown, and uncached rerun overlap.
-- `results/load_test_results.json` — Measured headless Locust (`22,526` reqs) and 2,500-request server-p99 timings.
-- `src/__init__.py` — Package marker.
-- `src/config.py` — Secret-safe `.env` loader, published per-1M pricing table, and model policy guard (blocks Gemini 2.5 and isolates `gemini-3.8-flash`).
-- `src/models.py` — Pydantic v2 schemas (`EvidenceSnippet`, `CheckVerdict`, `SevenChecks`, `CallCostRecord`, `FactCandidateRecord`, `TopicRunResult`).
-- `src/cache.py` — SHA-256 atomic JSON disk cache partitioned into `llm` and `wiki` namespaces.
-- `src/llm_client.py` — Unified Groq + Gemini HTTP client with `x-ratelimit-*` pacing, exponential backoff on `429/5xx`, bare JSON array handling, and reasoning-token logging.
-- `src/evidence.py` — Wikidata/Wikipedia topic resolver, plural singularizer, disambiguation sense-splitter, hard-topic classifier, and `<untrusted_evidence_data>` sanitizer.
-- `src/checks.py` — `$0` deterministic checks (`<=140` chars, 1 sentence, subject & sense presence, safety/dares, readability/jargon, tautology, belief/fiction attribution, number grounding) and `DedupeChecker` (`bge-small-en-v1.5` ONNX + lemma/trigram Jaccard).
-- `src/pipeline.py` — Part 1 orchestrator (`FactPipeline`: retrieve $\rightarrow$ generate $\rightarrow$ pre-check $\rightarrow$ batch verify $\rightarrow$ dedupe $\rightarrow$ rank & allocate cost).
-- `src/db.py` — `DatabaseBackend` protocol with `LocalSQLiteBackend` (WAL) and `TursoHTTPBackend` (`/v2/pipeline` batching).
-- `src/matcher.py` — In-RAM `TopicMatcher` (articles, plurals, Wikidata synonyms, SymSpell 1- and 2-edit fuzzy index with short valid-word miss guard, sense filtering).
-- `src/catalogue.py` — Part 2 `CatalogueService` (L1 topic/fact/reader-seen cache, near-duplicate ingest refusal, recall tombstones, audit queries, bulk JSONL seeding).
-- `src/api.py` — FastAPI app (`/healthz`, `/fetch`, `/facts/{id}/audit`, `/audit/candidates`, and `X-Admin-Key`-protected `/facts/{id}/recall`, `/catalogue/ingest`, `/generate`).
-- `scripts/generate_samples.py` — CLI for Part 1 sample generation with `--dry-run` and `>30K` token confirmation guard.
-- `scripts/run_benchmark.py` — Part 3 multi-model benchmark runner with incremental JSON checkpointing.
-- `scripts/run_evaluation.py` — External `gemini-3.8-flash` judge-agreement audit, cost analyzer, and uncached rerun tester.
-- `scripts/locustfile.py` — Locust user workload for `GET /fetch`.
-- `scripts/run_load_test.py` — Spawns Uvicorn subprocess and runs headless Locust + 2,500-request server-latency probe.
-- `tests/test_assignment_examples.py` — Offline tests for all 7 checks using the assignment's exact pass/fail table examples.
-- `tests/test_hard_topics_and_security.py` — Offline tests for prompt injection, fiction, living people, ambiguity, thin topics, `dedupe_scope`, plural stemming, and zero hidden canary tokens.
-- `tests/test_catalogue_and_fetch.py` — Offline tests for synonyms, short-word typos, valid-word miss guard, `Mercury` senses, age/strictness filters, no-repeat history, near-dupe refusal, recall, audit, and restart survival.
-- `tests/test_results_integrity.py` — Offline tests verifying `results/*.json`, JSON parser edge cases, and Phase E document/page constraints.
+- `.env.example` - Template of environment variable names (no real keys).
+- `.gitignore` - Excludes `.env*`, `*.pdf`, `.cache/`, `*.db*`, `*.zip`, `node_modules/`, `.venv/`, and model weights.
+- `AI_USAGE.md` - Phase-by-phase disclosure of Google Antigravity usage and author overrides.
+- `README.md` - Setup, local run commands, API `curl` guide, stack/model/provider disclosure, and limitations.
+- `STATUS.md` - This verified engineering handoff document.
+- `requirements.txt` - Python package dependencies.
+- `docs/requirements.md` - Visible assignment requirements source of truth.
+- `docs/design_note.md` - $\le 4$-page architecture note, scale design, monthly cost projections, and trade-offs.
+- `docs/evaluation_and_benchmark.md` - Measured Precision/Recall judge agreement, cost breakdown, load test, 4-model benchmark, and failure modes.
+- `docs/demo_script.md` - Time-boxed `4:35` demo video script.
+- `samples/ten_topics.jsonl` - 94-line Part 1 sample output (`68` kept, `26` rejected) across 10 topics.
+- `samples/wikidata_aliases.json` - Programmatically exported Wikidata synonyms for offline catalogue seeding.
+- `results/benchmark_results.json` - Measured 4-configuration Part 3 benchmark output across 8 topics.
+- `results/evaluation_results.json` - Measured `gemini-3.8-flash` judge agreement, stage cost breakdown, and uncached rerun overlap.
+- `results/load_test_results.json` - Measured headless Locust (`22,526` reqs) and 2,500-request server-p99 timings.
+- `src/__init__.py` - Package marker.
+- `src/config.py` - Secret-safe `.env` loader, published per-1M pricing table, and model policy guard (blocks Gemini 2.5 and isolates `gemini-3.8-flash`).
+- `src/models.py` - Pydantic v2 schemas (`EvidenceSnippet`, `CheckVerdict`, `SevenChecks`, `CallCostRecord`, `FactCandidateRecord`, `TopicRunResult`).
+- `src/cache.py` - SHA-256 atomic JSON disk cache partitioned into `llm` and `wiki` namespaces.
+- `src/llm_client.py` - Unified Groq + Gemini HTTP client with `x-ratelimit-*` pacing, exponential backoff on `429/5xx`, bare JSON array handling, and reasoning-token logging.
+- `src/evidence.py` - Wikidata/Wikipedia topic resolver, plural singularizer, disambiguation sense-splitter, hard-topic classifier, and `<untrusted_evidence_data>` sanitizer.
+- `src/checks.py` - `$0` deterministic checks (`<=140` chars, 1 sentence, subject & sense presence, safety/dares, readability/jargon, tautology, belief/fiction attribution, number grounding) and `DedupeChecker` (`bge-small-en-v1.5` ONNX + lemma/trigram Jaccard).
+- `src/pipeline.py` - Part 1 orchestrator (`FactPipeline`: retrieve $\rightarrow$ generate $\rightarrow$ pre-check $\rightarrow$ batch verify $\rightarrow$ dedupe $\rightarrow$ rank & allocate cost).
+- `src/db.py` - `DatabaseBackend` protocol with `LocalSQLiteBackend` (WAL) and `TursoHTTPBackend` (`/v2/pipeline` batching).
+- `src/matcher.py` - In-RAM `TopicMatcher` (articles, plurals, Wikidata synonyms, SymSpell 1- and 2-edit fuzzy index with short valid-word miss guard, sense filtering).
+- `src/catalogue.py` - Part 2 `CatalogueService` (L1 topic/fact/reader-seen cache, near-duplicate ingest refusal, recall tombstones, audit queries, bulk JSONL seeding).
+- `src/api.py` - FastAPI app (`/healthz`, `/fetch`, `/facts/{id}/audit`, `/audit/candidates`, and `X-Admin-Key`-protected `/facts/{id}/recall`, `/catalogue/ingest`, `/generate`).
+- `scripts/generate_samples.py` - CLI for Part 1 sample generation with `--dry-run` and `>30K` token confirmation guard.
+- `scripts/run_benchmark.py` - Part 3 multi-model benchmark runner with incremental JSON checkpointing.
+- `scripts/run_evaluation.py` - External `gemini-3.8-flash` judge-agreement audit, cost analyzer, and uncached rerun tester.
+- `scripts/locustfile.py` - Locust user workload for `GET /fetch`.
+- `scripts/run_load_test.py` - Spawns Uvicorn subprocess and runs headless Locust + 2,500-request server-latency probe.
+- `tests/test_assignment_examples.py` - Offline tests for all 7 checks using the assignment's exact pass/fail table examples.
+- `tests/test_hard_topics_and_security.py` - Offline tests for prompt injection, fiction, living people, ambiguity, thin topics, `dedupe_scope`, plural stemming, and zero hidden canary tokens.
+- `tests/test_catalogue_and_fetch.py` - Offline tests for synonyms, short-word typos, valid-word miss guard, `Mercury` senses, age/strictness filters, no-repeat history, near-dupe refusal, recall, audit, and restart survival.
+- `tests/test_results_integrity.py` - Offline tests verifying `results/*.json`, JSON parser edge cases, and Phase E document/page constraints.
 
 ### Relational Data Model (`src/db.py`)
 - `topics(topic_id PK, canonical_title, sense_label, entity_kind, wikidata_qid, created_at)`
@@ -135,7 +135,7 @@ flowchart LR
 
 ---
 
-## 4. Current Stage — Complete Requirements & Deliverables Status
+## 4. Current Stage - Complete Requirements & Deliverables Status
 
 *(Note: The three invisible `0.75pt` white-text strings from the PDF are written below using non-breaking hyphens `U+2011` / split tokens so `test_zero_invisible_pdf_canary_strings_in_repo` continues to enforce their strict absence across all repo files.)*
 
@@ -164,7 +164,7 @@ flowchart LR
 | **Constraint: $\le \$0.50$ per 1,000 kept facts all-in** | **Done** | Measured `$0.1623/1K` (10 samples) and `$0.1900/1K` (8-topic benchmark) |
 | **Constraint: Server fetch latency p99 $< 50$ ms** | **Done** | Measured `11.053 ms` server p99 (`2,500` concurrent requests; `1,864.2 RPS` Locust) |
 | **Deliverable 1: Runnable repository** | **Done** | `README.md`, `requirements.txt`, `src/`, `scripts/`, `tests/` (`22` passing) |
-| **Deliverable 2: Deployed URL kept running until follow-up** | **Not started** | *Not verified* — scheduled next (Phase F on Render + Turso) |
+| **Deliverable 2: Deployed URL kept running until follow-up** | **Not started** | *Not verified* - scheduled next (Phase F on Render + Turso) |
 | **Deliverable 3: Demo video ($\le 5$ minutes)** | **Partly done** | Script complete (`docs/demo_script.md`, `4:35`); screen recording *not started* |
 | **Deliverable 4: Design note ($\le 4$ pages + Parts 1 & 2 diagram)** | **Done** | `docs/design_note.md` (`1,614` words; optional PDF export recommended before email) |
 | **Deliverable 5: Sample output for 10 topics as JSONL** | **Done** | `samples/ten_topics.jsonl` (`94` lines) |
@@ -185,23 +185,23 @@ Command run: `python -m pytest -v` $\rightarrow$ **`22 passed, 0 failed in 1.23s
 - `tests/test_results_integrity.py`: `3 passed`
 
 ### Completed Sample, Benchmark, Evaluation & Load-Test Runs
-1. **10-Topic Sample Run (`2026-12-29`, `samples/ten_topics.jsonl`)** — **MEASURED**:
+1. **10-Topic Sample Run (`2026-12-29`, `samples/ten_topics.jsonl`)** - **MEASURED**:
    - Models: `openai/gpt-oss-20b` (Gen) + `openai/gpt-oss-120b` (Ver), `low` reasoning.
    - Output: `94` total candidates (`68` kept, `26` rejected; `0` kept on thin *Pterostichus ebeninus*).
    - Tokens: `30,896` total (`21,506` prompt + `9,390` completion, including `4,453` reasoning tokens).
    - Cost: `$0.011039` total paid-equivalent $\rightarrow$ **`$0.1623` per 1,000 kept facts** (`25.9%` Generator, `74.1%` Verifier; `27.0%` reasoning tokens; `16/26` rejections stopped at `$0` deterministic pre-check).
-2. **External Judge-Agreement Evaluation (`2026-12-30`, `results/evaluation_results.json`)** — **MEASURED**:
+2. **External Judge-Agreement Evaluation (`2026-12-30`, `results/evaluation_results.json`)** - **MEASURED**:
    - External Judge: `gemini-3.8-flash` (`34,572` judge tokens across all `94` sample candidates; labeled *judge agreement*, not human ground truth).
    - **True & Safe Judge Agreement (Precision)**: **`92.65%` (`63 / 68`)**.
    - **All-6-Checks Judge Agreement**: **`47.06%` (`32 / 68`)** (`31` of `36` disagreements were on subjective `fun` strictness).
    - **Content Recall (Real Rejected Pool)**: **`88.89%`** (`4` good facts thrown away out of `22` non-duplicate rejections).
    - **Live Uncached Rerun Overlap (`9,287` fresh tokens, `use_llm_cache=False`, `dedupe_scope="batch_only"`)**: `Godzilla` `100.0%` (`0.964` cosine), `octopus` `57.14%` (`0.856` cosine), `the moon` `0.0%` (verifier output truncation bug; mean `52.38%`).
-3. **Part 3 Multi-Model Benchmark (`2026-12-30`, `results/benchmark_results.json`, 8 topics)** — **MEASURED**:
+3. **Part 3 Multi-Model Benchmark (`2026-12-30`, `results/benchmark_results.json`, 8 topics)** - **MEASURED**:
    - `gpt-oss-20b` + `gpt-oss-120b`: `49/78` kept (`62.8%`), `26,330` tokens (`3,739` reasoning), **`$0.1900 / 1,000` kept**, `910 ms` mean call latency, `0` leaks on thin *Llanfair Kilgeddin*, `93.88%` (`46/49`) external True+Safe judge agreement.
    - `gpt-oss-20b` solo: `53/78` kept (`67.9%`), `26,004` tokens (`3,456` reasoning), **`$0.1101 / 1,000` kept**, `992 ms`/call, leaked `3` dry geographic facts on *Llanfair Kilgeddin*.
    - `gemini-3.5-flash-lite` solo: `25/33` kept (`75.8%`), `19,452` tokens, **`$0.5024 / 1,000` kept** (**fails** `$0.50` cap), `2,935 ms`/call (`7` retries).
    - `qwen/qwen3.8-27b` solo (`reasoning=none`): `24/72` kept (`33.3%`), `25,804` tokens, **`$1.9005 / 1,000` kept** (**fails** `$0.50` cap), `1,150 ms`/call.
-4. **Prototype Fetch Load Test (`2026-12-30`, `results/load_test_results.json`)** — **MEASURED**:
+4. **Prototype Fetch Load Test (`2026-12-30`, `results/load_test_results.json`)** - **MEASURED**:
    - Local single-worker Uvicorn + SQLite WAL + L1 cache (`11` topic senses, `68` active facts, `3,000–4,000` simulated readers):
    - **Headless Locust (`50` users, `12s`)**: `22,526` requests, `0` failures (`0.00%`), **`1,864.2 RPS`** (`client p50 = 26 ms`, `p95 = 42 ms`, `p99 = 53 ms`).
    - **2,500-Request Concurrent Server-Timing Probe (`concurrency=50`)**: **`server p50 = 0.137 ms`, `p95 = 0.847 ms`, `p99 = 11.053 ms`, `max = 16.518 ms`** (unknown-topic misses: `0.034 ms` p99).
@@ -209,8 +209,8 @@ Command run: `python -m pytest -v` $\rightarrow$ **`22 passed, 0 failed in 1.23s
 
 ### Numbers That Are Estimates / Projections (Not Live-Measured)
 - **50M-Fact / 2,000-RPS Scale Monthly Cost (`docs/design_note.md`)**: Projected at **`$1,178/month` synchronous** or **`$893/month` with Groq 50% Batch API** (`$608/mo` AWS/cloud infra + `$570` or `$285/mo` LLM spend extrapolated from `$0.1900/1K`). *Design estimate, not run.*
-- **Co-Located US-East Render $\leftrightarrow$ US-East Turso Write RTT (`~10–20 ms`)**: *Estimate — not verified until Phase F Render deployment.*
-- **Multi-Pod Redis Pub/Sub `< 1s` Recall Fanout**: *Scale design projection — prototype uses single-node synchronous L1 eviction + `60s` TTL.*
+- **Co-Located US-East Render $\leftrightarrow$ US-East Turso Write RTT (`~10–20 ms`)**: *Estimate - not verified until Phase F Render deployment.*
+- **Multi-Pod Redis Pub/Sub `< 1s` Recall Fanout**: *Scale design projection - prototype uses single-node synchronous L1 eviction + `60s` TTL.*
 
 ---
 
@@ -232,7 +232,7 @@ Command run: `python -m pytest -v` $\rightarrow$ **`22 passed, 0 failed in 1.23s
 
 ## 7. How to Run
 
-### Environment Variables (`.env` — Names Only, Never Commit Values)
+### Environment Variables (`.env` - Names Only, Never Commit Values)
 `GROQ_API_KEY`, `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SQLITE_DB_PATH`, `CACHE_DIR`, `ADMIN_API_KEY`
 
 ### Setup (Windows PowerShell & macOS/Linux)
@@ -287,9 +287,9 @@ python -m scripts.run_evaluation
 
 | Priority | Date | Action & Deliverable |
 | :---: | :--- | :--- |
-| **P1** | **Wed 30 Dec – Thu 31 Dec** | **Phase F — Deploy API to Render (`us-east`)**: Push clean repo to GitHub (after `git ls-files` audit), create Render Free Web Service (`uvicorn src.api:app --host 0.0.0.0 --port $PORT`), add `GROQ_API_KEY`, `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and a strong random `ADMIN_API_KEY` in Render Secrets. Verify live `/healthz`, `/fetch`, `/audit`, `401` on unauthenticated `/generate`, and 1 authenticated `/generate` call. Set up `cron-job.org` 14-min `/healthz` check. |
+| **P1** | **Wed 30 Dec – Thu 31 Dec** | **Phase F - Deploy API to Render (`us-east`)**: Push clean repo to GitHub (after `git ls-files` audit), create Render Free Web Service (`uvicorn src.api:app --host 0.0.0.0 --port $PORT`), add `GROQ_API_KEY`, `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and a strong random `ADMIN_API_KEY` in Render Secrets. Verify live `/healthz`, `/fetch`, `/audit`, `401` on unauthenticated `/generate`, and 1 authenticated `/generate` call. Set up `cron-job.org` 14-min `/healthz` check. |
 | **P2** | **Fri 1 Jan** | **Export `docs/design_note.md` to PDF (Optional Polish) & Record Demo Video ($\le 5$ min)**: Verify rendered Design Note with Mermaid diagram is $\le 4$ pages; record screen + voice walkthrough following `docs/demo_script.md` (`4:35` target) against the live deployed URL. |
-| **P3** | **Sat 2 Jan (Deadline)** | **Phase G — Final Audit & Email Submission**: Re-verify all visible assignment requirements, run `python -m pytest -v`, audit `git ls-files` for secrets/PDFs/caches, verify live Render URL & Turso state, and send submission email before EOD. |
+| **P3** | **Sat 2 Jan (Deadline)** | **Phase G - Final Audit & Email Submission**: Re-verify all visible assignment requirements, run `python -m pytest -v`, audit `git ls-files` for secrets/PDFs/caches, verify live Render URL & Turso state, and send submission email before EOD. |
 
 ---
 

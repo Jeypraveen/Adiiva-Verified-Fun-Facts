@@ -6,7 +6,7 @@ Core guarantees (docs/requirements.md Section 4):
    NEVER calls an LLM or external wiki API, and answers unknown topics immediately.
 2. Best-First & No Repeats: ranks by `fun_score DESC, fact_id ASC` and writes
    returned `fact_id`s to `reader_seen` synchronously before returning so a reader
-   never receives the same fact twice—even across server restarts.
+   never receives the same fact twice, even across server restarts.
 3. Age & Safety Filtering: `fact.min_age <= target_max_age` (`6-8` -> 8, `9-12` -> 12,
    `6-12` -> 12, or exact `age`) and `strictness` (`strict` vs `standard`).
 4. Near-Duplicate Refusal: `ingest_candidate()` blocks exact normalized hash repeats

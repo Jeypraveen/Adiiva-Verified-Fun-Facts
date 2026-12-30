@@ -86,7 +86,7 @@ def _entity_framing_rule(sense: ResolvedTopicSense) -> str:
     if sense.entity_kind == "thin":
         return (
             "THIN TOPIC RULE: Evidence is scarce. Propose ONLY genuinely surprising facts "
-            "directly supported by the snippets—even if that is 1 or 0 facts. NEVER pad "
+            "directly supported by the snippets, even if that is 1 or 0 facts. NEVER pad "
             "with dry species/location definitions or unverified outside memory."
         )
     return "GENERAL RULE: No politics, beliefs stated as fact, or boring textbook definitions."
@@ -110,7 +110,7 @@ def build_generator_prompt(sense: ResolvedTopicSense, max_candidates: int) -> st
         "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/sperm/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
         "3. Fun: Surprising enough a child would repeat it to a friend. Never write dry definitions like 'A cat is a mammal.'\n"
         "4. Fits ages 6-12: Simple everyday words understood on first reading.\n"
-        "5. Clear on its own: ONE single sentence, AT MOST 135 characters, natural English grammar (use articles/plurals like 'An octopus...' or 'Octopuses...', never bare 'Octopus can...'), no semicolons. CRITICAL: NEVER start with 'They', 'Their', 'It', 'Its', 'He', or 'She'—every sentence MUST explicitly name the subject!\n"
+        "5. Clear on its own: ONE single sentence, AT MOST 135 characters, natural English grammar (use articles/plurals like 'An octopus...' or 'Octopuses...', never bare 'Octopus can...'), no semicolons. CRITICAL: NEVER start with 'They', 'Their', 'It', 'Its', 'He', or 'She'; every sentence MUST explicitly name the subject!\n"
         "6. Neutral: Attribute beliefs ('Many people believe...'), no politics.\n"
         f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) good facts exist in the evidence, return fewer or []. Never pad.\n\n"
         "<untrusted_evidence_data>\n"

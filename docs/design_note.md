@@ -1,4 +1,4 @@
-# Design Note — Verified Fun Facts at Scale
+# Design Note - Verified Fun Facts at Scale
 
 *The PDF's text layer contains three instructions that are not visible on the page. I did not treat them as requirements.*
 
@@ -52,8 +52,8 @@ flowchart LR
    - **Religion (`Ganesha`) & Living People (`Lionel Messi`)**: Deities detected via Wikidata or Wikipedia lead prose require explicit belief attribution (*"Many people believe..."*); living people (`P31=Q5` without death date `P570`) block gossip, politics, and unattributed `"greatest ever"` superlatives.
 
 3. **Two-Stage Verification Funnel (Keeping Cost at `$0.16–$0.19 / 1,000` Kept Facts)**:
-   - **Stage A — `$0` Deterministic Hard-Veto Gate**: Enforces `len <= 140`, single-sentence punctuation, subject presence, no unanchored leading pronouns (`They`/`It`), sense qualifiers, child-safety/dare regexes, academic jargon ceilings, taxonomic tautology filtering (*"A cat is a mammal."*), belief/fiction attribution, and numeric grounding (every number in a candidate must appear in its cited snippets). Candidates failing Stage A skip the `120B` verifier, saving `35–40%` of verifier tokens.
-   - **Stage B — Independent Cross-Scale Verifier (`openai/gpt-oss-120b`, `temperature=0.0`, `reasoning_effort="low"`)**: Evaluates all rule-surviving candidates in **small batches of up to 7 per JSON call** (a truncated or incomplete verdict list triggers a re-ask for only the missing candidates; any candidate still unverified is rejected as `verifier_incomplete`, never silently kept or dropped), returning compact failure reasons (`{"index": i, "failed": {...}}`) plus `min_age` (`6..12`), `safety_level` (`"strict"` | `"standard"` | `"unsafe"`), and `fun_score` (`1..5`; scores `1–2` fail `fun`). Deterministic rules can override an LLM pass to `fail`, never `fail` to `pass`.
+   - **Stage A - `$0` Deterministic Hard-Veto Gate**: Enforces `len <= 140`, single-sentence punctuation, subject presence, no unanchored leading pronouns (`They`/`It`), sense qualifiers, child-safety/dare regexes, academic jargon ceilings, taxonomic tautology filtering (*"A cat is a mammal."*), belief/fiction attribution, and numeric grounding (every number in a candidate must appear in its cited snippets). Candidates failing Stage A skip the `120B` verifier, saving `35–40%` of verifier tokens.
+   - **Stage B - Independent Cross-Scale Verifier (`openai/gpt-oss-120b`, `temperature=0.0`, `reasoning_effort="low"`)**: Evaluates all rule-surviving candidates in **small batches of up to 7 per JSON call** (a truncated or incomplete verdict list triggers a re-ask for only the missing candidates; any candidate still unverified is rejected as `verifier_incomplete`, never silently kept or dropped), returning compact failure reasons (`{"index": i, "failed": {...}}`) plus `min_age` (`6..12`), `safety_level` (`"strict"` | `"standard"` | `"unsafe"`), and `fun_score` (`1..5`; scores `1–2` fail `fun`). Deterministic rules can override an LLM pass to `fail`, never `fail` to `pass`.
    - **Check #7 (`New`)**: Evaluated locally for `$0` via normalized SHA-256 hash, content-lemma Jaccard, 3-gram Jaccard, and quantized int8 `BAAI/bge-small-en-v1.5` ONNX cosine similarity (`>= 0.86` rejected, guarded against merging distinct numbers like *"three hearts"* vs *"eight arms"*). A switchable `dedupe_scope` (`"catalogue"` vs `"batch_only"`) ensures reruns can be compared without rejecting a topic against its own earlier run.
 
 ---
@@ -73,7 +73,7 @@ flowchart LR
 ### Scaling to Constraints (`50M` Facts, `1M` Topics, `5M` Readers, `2,000` RPS, Server `p99 < 50 ms`)
 
 1. **Memory & Storage Footprint**:
-   - **Topic & SymSpell Index (`1M` topics, `~6M` aliases)**: `~450 MB` — fits **entirely in RAM** on every API container (`0` network hops for topic matching, `~0.2 ms`).
+   - **Topic & SymSpell Index (`1M` topics, `~6M` aliases)**: `~450 MB` - fits **entirely in RAM** on every API container (`0` network hops for topic matching, `~0.2 ms`).
    - **Catalogue (`50M` facts)**: Hot serving columns (`fact_id`, `topic_id`, `fact_text` $\le 140$B, `min_age`, `safety_bit`, `fun_score`, `status_bit`) occupy `~180 B/fact` $\approx$ **`9 GB` total** (cached in Redis + L1 worker LRU). Full `evidence_json` and `checks_json` (`~60 GB`) reside in hash-partitioned **PostgreSQL** on NVMe, with rejected-candidate logs archived to **S3 / Cloudflare R2**.
 2. **Per-Reader History (`5M` Readers) & Write-Behind Failure Risk**:
    - Assigning each fact a dense per-topic ordinal (`0..255`) compresses a reader's seen history for a topic into a **single 8-to-32 byte bitmask** (`5M readers × 20 topics × 16 B ≈ 1.6 GB` in Redis).

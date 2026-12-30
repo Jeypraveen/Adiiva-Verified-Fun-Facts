@@ -30,6 +30,6 @@ Per the assignment rules (*"AI coding assistants are fine. Tell us where you use
    - **Fix 2**: Added a separate `REVIEWER_API_KEY` accepted strictly on `POST /generate` (keeping recall/ingest `ADMIN_API_KEY`-only), 0-LLM immediate responses on cached/catalogued topics, `80`-char topic cap, and configurable per-key hourly (`3/h`) / daily (`10/d`) limits with UTC reset timestamps on `429`.
    - **Fix 3**: Authored `render.yaml` (`virginia` / `us-east`, Python `3.12.8`, `--workers 1`, `/healthz` healthcheck, `sync: false` secrets), keep-warm documentation (`cron-job.org`), and honest free-tier sleep/restart disclosures.
 
-7. **Production Hardening (post-Fix 3)** — done with a different model in the same assistant (Claude Sonnet 5.5 inside Google Antigravity) after the Gemini model quota ran low:
+7. **Production Hardening (post-Fix 3)** - done with a different model in the same assistant (Claude Sonnet 5.5 inside Google Antigravity) after the Gemini model quota ran low:
    - Added `src/metrics.py`, `src/playground.py` (HTML playground), a pure-ASGI security-header / `X-Request-ID` middleware, one-retry Turso transport resilience, idempotent recall, `503` + quota refund on upstream `/generate` failure, `.github/workflows/ci.yml`, `Dockerfile` / `.dockerignore`, and `tests/test_hardening.py`.
    - Verified by the offline test suite (`28 passed`). The Docker image was **not** built or run (Docker daemon unavailable at the time).

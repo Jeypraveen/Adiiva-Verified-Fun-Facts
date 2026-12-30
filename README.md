@@ -5,7 +5,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 ---
 
 ## Key Measured Highlights
-- **All-In Generation & Verification Cost**: **`$0.1623` per 1,000 kept facts** across 10 diverse sample topics (`$0.1900 / 1,000` on the 8-topic hard-case benchmark) — **2.6$\times$–3.1$\times$ under the `$0.50` constraint**, including all rejected candidates, thin topics, and internal reasoning tokens.
+- **All-In Generation & Verification Cost**: **`$0.1623` per 1,000 kept facts** across 10 diverse sample topics (`$0.1900 / 1,000` on the 8-topic hard-case benchmark) - **2.6$\times$–3.1$\times$ under the `$0.50` constraint**, including all rejected candidates, thin topics, and internal reasoning tokens.
 - **External Cross-Provider Judge Agreement (`gemini-3.8-flash`)**: **`92.65%` (`63/68`)** True & Safe agreement on kept facts and **`88.89%`** Recall on real non-duplicate rejected candidates (zero manual human labelling). Note that [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) and the judge-agreement numbers come from the pipeline before Fix 1 (`temperature=0.1`, unbatched verifier), whereas Fix 1 (`temperature=0.0`, batched verifier with missing-verdict retry) was validated by the separate `Run A` versus `Run B` rerun, whose overlap (`97.44%` symmetric, `100.0%` directional) is a semantic measure (`cosine >= 0.78`) on 3 topics.
 - **Fetch Throughput & Server Latency**: **`1,864.2 RPS`** sustained on a single Uvicorn worker under 50-user Locust load (`0.00%` failures), with **server-measured `p50 = 0.137 ms`, `p95 = 0.847 ms`, `p99 = 11.053 ms`** (`< 50 ms` target; unknown-topic misses take `0.034 ms` p99).
 - **Restart-Durable State**: Supports local `sqlite3` (WAL mode) out of the box and **Turso Cloud SQLite** via `TURSO_DATABASE_URL` so per-reader seen history and recall tombstones survive container spin-downs and restarts.
@@ -17,16 +17,16 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 - **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts
 - **Deployed Base URL**: `<RENDER_URL>` *(OpenAPI interactive docs: `<RENDER_URL>/docs`)*
 - **Public Read & Health Endpoints (No API Key, Zero LLM Calls)**:
-  - `GET <RENDER_URL>/healthz` — Tiny public health and active-catalogue summary (`status`, `backend`, `topics`, `active_facts`).
-  - `GET <RENDER_URL>/fetch?topic=octopus&reader_id=reviewer_1&age_band=9-12&strictness=standard&limit=3` — Serves ranked unseen facts from in-RAM L1 cache + Turso (`fastembed` and LLMs are never loaded on `/fetch`).
-  - `GET <RENDER_URL>/facts/<FACT_ID>/audit` and `GET <RENDER_URL>/audit/candidates?limit=20` — Inspect retrieved Wikipedia/Wikidata evidence quotes, all 7 check verdicts, failure reasons, cost, and recall history.
+  - `GET <RENDER_URL>/healthz` - Tiny public health and active-catalogue summary (`status`, `backend`, `topics`, `active_facts`).
+  - `GET <RENDER_URL>/fetch?topic=octopus&reader_id=reviewer_1&age_band=9-12&strictness=standard&limit=3` - Serves ranked unseen facts from in-RAM L1 cache + Turso (`fastembed` and LLMs are never loaded on `/fetch`).
+  - `GET <RENDER_URL>/facts/<FACT_ID>/audit` and `GET <RENDER_URL>/audit/candidates?limit=20` - Inspect retrieved Wikipedia/Wikidata evidence quotes, all 7 check verdicts, failure reasons, cost, and recall history.
 - **Reviewer Generation Endpoint (`POST <RENDER_URL>/generate`)**:
   - Pass the reviewer key (provided in the submission email) in the `X-Reviewer-Key` header (`topic` max 80 chars).
   - **Cached / already-catalogued topics return immediately** (`"cached_result": true`, `0` LLM calls, `0` quota spent).
   - **Reviewer-key rate limit** (protecting shared Groq free-tier quotas): **`3` new uncached topic generations per hour** and **`10` per day** per key (plus a `5/minute` burst guard). Exceeding a limit returns HTTP `429` with `Retry-After` and the exact UTC reset timestamp.
   - Note: `REVIEWER_API_KEY` is accepted **only** on `POST /generate`; `POST /facts/{id}/recall` and `POST /catalogue/ingest` remain strictly restricted to `ADMIN_API_KEY` (`X-Admin-Key`).
 
-### Deployment Values Checklist (Names Only — Render Environment Settings Only)
+### Deployment Values Checklist (Names Only - Render Environment Settings Only)
 Configure these six secret keys exclusively inside **Render $\rightarrow$ Service $\rightarrow$ Environment** (never in git):
 1. `GROQ_API_KEY`
 2. `GEMINI_API_KEY`
@@ -48,16 +48,16 @@ To keep `<RENDER_URL>` warm (`744h <= 750h/month` for a single free service):
 ---
 
 ## Repository Map
-- [docs/requirements.md](file:///c:/PRO-CERT/Adiiva/docs/requirements.md) — Visible specification source of truth.
-- [docs/design_note.md](file:///c:/PRO-CERT/Adiiva/docs/design_note.md) — $\le 4$-page Design Note (Parts 1 & 2 diagram, design rationale, 50M-fact scale architecture & monthly cost with/without Batch, trade-offs).
-- [docs/evaluation_and_benchmark.md](file:///c:/PRO-CERT/Adiiva/docs/evaluation_and_benchmark.md) — Measured Precision/Recall judge agreement, stage-by-stage cost breakdown, fetch load-test report, 4-model benchmark, and *"What does not work yet"*.
-- [docs/demo_script.md](file:///c:/PRO-CERT/Adiiva/docs/demo_script.md) — $\le 5$-minute walkthrough script.
-- [AI_USAGE.md](file:///c:/PRO-CERT/Adiiva/AI_USAGE.md) — Full disclosure of AI coding assistant usage and human overrides.
-- [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) — 94-line JSONL output (`68` kept, `26` rejected) across 10 topics (`octopus`, `volcanoes`, `the moon`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `cow`, `Lionel Messi`, `Pterostichus ebeninus`).
+- [docs/requirements.md](file:///c:/PRO-CERT/Adiiva/docs/requirements.md) - Visible specification source of truth.
+- [docs/design_note.md](file:///c:/PRO-CERT/Adiiva/docs/design_note.md) - $\le 4$-page Design Note (Parts 1 & 2 diagram, design rationale, 50M-fact scale architecture & monthly cost with/without Batch, trade-offs).
+- [docs/evaluation_and_benchmark.md](file:///c:/PRO-CERT/Adiiva/docs/evaluation_and_benchmark.md) - Measured Precision/Recall judge agreement, stage-by-stage cost breakdown, fetch load-test report, 4-model benchmark, and *"What does not work yet"*.
+- [docs/demo_script.md](file:///c:/PRO-CERT/Adiiva/docs/demo_script.md) - $\le 5$-minute walkthrough script.
+- [AI_USAGE.md](file:///c:/PRO-CERT/Adiiva/AI_USAGE.md) - Full disclosure of AI coding assistant usage and human overrides.
+- [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) - 94-line JSONL output (`68` kept, `26` rejected) across 10 topics (`octopus`, `volcanoes`, `the moon`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `cow`, `Lionel Messi`, `Pterostichus ebeninus`).
   - **Why 9 topic names appear in the file, not 10**: the 10th topic, *Pterostichus ebeninus* (an obscure ground beetle), resolved to a single Wikidata description line ("species of insect"). The generator was told never to pad, returned **0 candidates**, so that topic correctly contributes **0 JSONL lines** (0 kept, 0 rejected). Its token cost is recorded in the run summary (`0` kept facts, no padding).
-- `results/` — Reproducible measured outputs ([benchmark_results.json](file:///c:/PRO-CERT/Adiiva/results/benchmark_results.json), [evaluation_results.json](file:///c:/PRO-CERT/Adiiva/results/evaluation_results.json), [load_test_results.json](file:///c:/PRO-CERT/Adiiva/results/load_test_results.json)).
-- `src/` — Core implementation (`config.py`, `models.py`, `cache.py`, `llm_client.py`, `evidence.py`, `checks.py`, `pipeline.py`, `db.py`, `matcher.py`, `catalogue.py`, `api.py`).
-- `tests/` — 28 offline unit, hardening, and artifact-integrity tests (`pytest`).
+- `results/` - Reproducible measured outputs ([benchmark_results.json](file:///c:/PRO-CERT/Adiiva/results/benchmark_results.json), [evaluation_results.json](file:///c:/PRO-CERT/Adiiva/results/evaluation_results.json), [load_test_results.json](file:///c:/PRO-CERT/Adiiva/results/load_test_results.json)).
+- `src/` - Core implementation (`config.py`, `models.py`, `cache.py`, `llm_client.py`, `evidence.py`, `checks.py`, `pipeline.py`, `db.py`, `matcher.py`, `catalogue.py`, `api.py`).
+- `tests/` - 28 offline unit, hardening, and artifact-integrity tests (`pytest`).
 
 ---
 
@@ -173,12 +173,12 @@ Per the assignment rules (*"Any language, framework, database, model or provider
 - **External Evidence APIs**: **Wikidata MediaWiki API** (`wbsearchentities`, `wbgetentities`) and **English Wikipedia MediaWiki API** (`extracts`, `opensearch`).
 - **LLM Providers & Models**:
   - **Groq (`api.groq.com`)**:
-    - `openai/gpt-oss-20b` — Primary pipeline candidate generator (and solo-model benchmark participant).
-    - `openai/gpt-oss-120b` — Primary pipeline batched 7-check verifier.
-    - `qwen/qwen3.8-27b` — Part 3 benchmark participant.
+    - `openai/gpt-oss-20b` - Primary pipeline candidate generator (and solo-model benchmark participant).
+    - `openai/gpt-oss-120b` - Primary pipeline batched 7-check verifier.
+    - `qwen/qwen3.8-27b` - Part 3 benchmark participant.
   - **Google AI Studio / Gemini Developer API (`generativelanguage.googleapis.com`)**:
-    - `gemini-3.5-flash-lite` — Part 3 secondary-provider benchmark participant.
-    - `gemini-3.8-flash` — Strictly external evaluation judge (*"judge agreement"*, never used inside the pipeline).
+    - `gemini-3.5-flash-lite` - Part 3 secondary-provider benchmark participant.
+    - `gemini-3.8-flash` - Strictly external evaluation judge (*"judge agreement"*, never used inside the pipeline).
 - **Hosting Platform (Deployed URL)**: **Render** (Free Web Service; sleeps after 15 idle minutes unless kept warm, with durable state stored externally in Turso Cloud SQLite). **CI**: GitHub Actions. **Container**: Docker (optional, local).
 - **AI Coding Assistant**: **Google Antigravity** was used across PDF forensic inspection, scaffolding, module implementation, test generation, and documentation drafting under line-by-line author review and empirical overrides; see [AI_USAGE.md](file:///c:/PRO-CERT/Adiiva/AI_USAGE.md) for the phase-by-phase breakdown.
 

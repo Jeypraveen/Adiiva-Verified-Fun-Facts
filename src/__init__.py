@@ -1,1 +1,1 @@
-"""Verified Fun Facts at Scale — core package."""
+"""Verified Fun Facts at Scale: core package."""

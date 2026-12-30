@@ -1,4 +1,4 @@
-# Visible Assignment Requirements — Verified Fun Facts at Scale
+# Visible Assignment Requirements - Verified Fun Facts at Scale
 
 > **Source of Truth**: Extracted strictly from the **visible** rendered text of the 3-page assignment specification (*"Take-home task: verified fun facts at scale"*). All implementation, testing, and evaluation build against this document.
 
@@ -8,9 +8,9 @@
 Build a pipeline that accepts a raw topic string and returns short facts about it that are **true, safe, and fun** for readers aged **6 to 12**, at a very low cost per fact, and design how those facts are stored, catalogued, and fetched when the catalogue holds tens of millions of facts.
 
 All three parts count:
-1. **Part 1 — Generate and verify**: Topic in $\rightarrow$ checked facts out, each with auditable evidence and production cost, plus rejected candidates with reasons.
-2. **Part 2 — Store and fetch**: Catalogue prototype + scale design that serves the right facts in milliseconds.
-3. **Part 3 — Benchmark the models**: Compare available models on the pipeline across check quality, cost, and speed, and justify which to use.
+1. **Part 1 - Generate and verify**: Topic in $\rightarrow$ checked facts out, each with auditable evidence and production cost, plus rejected candidates with reasons.
+2. **Part 2 - Store and fetch**: Catalogue prototype + scale design that serves the right facts in milliseconds.
+3. **Part 3 - Benchmark the models**: Compare available models on the pipeline across check quality, cost, and speed, and justify which to use.
 
 ---
 
@@ -33,7 +33,7 @@ Topics include hard cases:
 - **Fiction** (e.g., `Godzilla`)
 - **Living people**
 - **Places**
-- **Thin topics** (topics with little written about them): When a topic has fewer than 10 good facts — or none — returning fewer facts, or none, is the right answer. **Never pad.**
+- **Thin topics** (topics with little written about them): When a topic has fewer than 10 good facts - or none - returning fewer facts, or none, is the right answer. **Never pad.**
 
 ---
 

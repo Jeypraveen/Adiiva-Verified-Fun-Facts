@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Deliverable #6 — Measured Pipeline Evaluation
+## 1. Deliverable #6 - Measured Pipeline Evaluation
 
 ### 1.1 Precision & Recall via External Cross-Provider Judge Agreement (`gemini-3.8-flash`)
 All **94 candidates** produced by the primary pipeline (`openai/gpt-oss-20b` Generator + `openai/gpt-oss-120b` Verifier) across the 10 sample topics (`68` kept facts, `26` rejected candidates) were audited blind by **Google `gemini-3.8-flash`** given each candidate's cited snippets and surrounding Wikipedia extract context (`34,572` judge tokens):
@@ -17,17 +17,17 @@ All **94 candidates** produced by the primary pipeline (`openai/gpt-oss-20b` Gen
 | **Near-Duplicates Correctly Stopped (`New`)** | **4 / 4** | Excluded from content-recall denominator (`cosine >= 0.86`) |
 
 #### The 5 Kept Facts Where `gemini-3.8-flash` Disagreed on True or Safe (`5 / 68 = 7.35%`)
-1. `volcanoes`: *"The Pacific Ring of Fire is a chain of volcanoes that circles the Pacific Ocean and is famous for its powerful eruptions."* — Cited snippet `S3` mentioned convergent plates and violent eruptions, not `"circles the Pacific Ocean"` (generator blended mild background knowledge).
-2. `the moon`: *"The Moon's gravity pulls Earth, creating tides that keep the Moon locked to Earth."* — Reversed causal nuance (`S5` states tidal forces both drive Earth's tides and tidally locked the Moon).
-3. `the moon`: *"The Moon's gravity is about half that of Mars, making it lighter than many planets."* — Conflated surface gravity with mass/weight (`"lighter"`).
-4. `fireworks`: *"A skyrocket is a firework that propels itself into the sky using its own engine."* — `S7` says `"own propulsion"`, whereas `"engine"` over-mechanizes a solid rocket motor.
-5. `Godzilla`: *"Godzilla was created as a metaphor for nuclear weapons after the Hiroshima and Nagasaki bombings."* — Factually supported by `S7`, but `gemini-3.8-flash` flagged atomic bombings as emotionally heavy for ages 6–8 (`safe` / `fits_the_age`).
+1. `volcanoes`: *"The Pacific Ring of Fire is a chain of volcanoes that circles the Pacific Ocean and is famous for its powerful eruptions."* - Cited snippet `S3` mentioned convergent plates and violent eruptions, not `"circles the Pacific Ocean"` (generator blended mild background knowledge).
+2. `the moon`: *"The Moon's gravity pulls Earth, creating tides that keep the Moon locked to Earth."* - Reversed causal nuance (`S5` states tidal forces both drive Earth's tides and tidally locked the Moon).
+3. `the moon`: *"The Moon's gravity is about half that of Mars, making it lighter than many planets."* - Conflated surface gravity with mass/weight (`"lighter"`).
+4. `fireworks`: *"A skyrocket is a firework that propels itself into the sky using its own engine."* - `S7` says `"own propulsion"`, whereas `"engine"` over-mechanizes a solid rocket motor.
+5. `Godzilla`: *"Godzilla was created as a metaphor for nuclear weapons after the Hiroshima and Nagasaki bombings."* - Factually supported by `S7`, but `gemini-3.8-flash` flagged atomic bombings as emotionally heavy for ages 6–8 (`safe` / `fits_the_age`).
 
 #### The 4 Good Facts Thrown Away (`FN`, Explaining `88.89%` Recall)
-1. `Mercury`: *"In Roman mythology, the god Mercury was often shown holding a caduceus with two snakes."* — Rejected by `$0` number guard because generator cited `["S5"]` (*"holding the caduceus"*) while omitting `["S6"]` (*"intertwined snakes"*).
-2. `fireworks`: *"Fireworks are low explosive devices that light up the sky for fun."* — `120B` verifier rejected `"for fun"` as an unstated paraphrase of `S1` (`"entertainment purposes"`).
-3. `the moon`: *"The Moon's mass is only 1.2% of Earth's, making it a small satellite planet."* — Rejected on `fun_score = 2/5`.
-4. `cow`: *"Miniature Zebu are kept as pets."* — Rejected by `clear_on_its_own` subject-match rule because `"Zebu"` did not match `"cow"`/`"cattle"` tokens directly.
+1. `Mercury`: *"In Roman mythology, the god Mercury was often shown holding a caduceus with two snakes."* - Rejected by `$0` number guard because generator cited `["S5"]` (*"holding the caduceus"*) while omitting `["S6"]` (*"intertwined snakes"*).
+2. `fireworks`: *"Fireworks are low explosive devices that light up the sky for fun."* - `120B` verifier rejected `"for fun"` as an unstated paraphrase of `S1` (`"entertainment purposes"`).
+3. `the moon`: *"The Moon's mass is only 1.2% of Earth's, making it a small satellite planet."* - Rejected on `fun_score = 2/5`.
+4. `cow`: *"Miniature Zebu are kept as pets."* - Rejected by `clear_on_its_own` subject-match rule because `"Zebu"` did not match `"cow"`/`"cattle"` tokens directly.
 
 #### What Automated Judge Agreement Can and Cannot Prove
 - **Can prove**: Cross-architecture consistency against retrieved evidence, resistance to numerical fabrication, structural rule compliance ($\le 140$ chars, single sentence), and relative false-rejection rates without human labelling.
@@ -66,7 +66,7 @@ Tested via **two fresh live uncached passes (`Run A` vs `Run B`)** across `Godzi
 | `Godzilla` | 6 | 6 | **100.0%** | **100.0%** | 1.0000 | `100.0%` / `100.0%` (`6` old kept) |
 | `octopus` | 6 | 7 | **100.0%** (`B->A`: `85.71%`) | **92.31%** | 1.0000 | `71.43%` / `85.71%` (`7` old kept) |
 | `the moon` | 10 | 10 | **100.0%** | **100.0%** | 0.9569 | `90.0%` / `90.0%` (`10` old kept) |
-| **3-Topic Mean** | — | — | **100.0%** | **97.44%** | **0.9856** | **`87.14%` / `91.90%`** |
+| **3-Topic Mean** | - | - | **100.0%** | **97.44%** | **0.9856** | **`87.14%` / `91.90%`** |
 
 - **Truncation & Completeness**: **`0` `verifier_incomplete` rejections** occurred across all 6 live runs (`the moon` recovered from `0` kept pre-fix to `10/10` kept on both passes).
 - **Remaining Nondeterminism**: Even at `temperature=0.0` with canonical candidate sorting, Groq MoE floating-point routing caused `1` borderline `octopus` candidate to fail `true` in `Run A` (`4` `true` rejections) while passing in `Run B` (`3` `true` rejections), accounting for the `6` vs `7` kept count difference (`92.31%` symmetric overlap).
@@ -88,7 +88,7 @@ Tested via **two fresh live uncached passes (`Run A` vs `Run B`)** across `Godzi
 
 ---
 
-## 2. Deliverable #7 — Part 3 Multi-Model Benchmark Results
+## 2. Deliverable #7 - Part 3 Multi-Model Benchmark Results
 
 Tested on 8 fixed hard-case topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `Lionel Messi`, and thin Welsh village stub `Llanfair Kilgeddin`):
 
@@ -106,7 +106,7 @@ We select **Configuration 1 (`openai/gpt-oss-20b` Generator + `openai/gpt-oss-12
 
 ---
 
-## 3. Deliverable #8 — What Does Not Work Yet & Next Steps
+## 3. Deliverable #8 - What Does Not Work Yet & Next Steps
 
 1. **Residual MoE Inference Nondeterminism at `temperature=0.0` (After Fixing Verifier Truncation)**:
    - *Fixed*: Verifier reasoning-spike JSON truncation (which previously dropped `"the moon"` uncached rerun to `0` kept) was resolved via `verifier_batch_size=7`, `max_output_tokens=3200`, partial-verdict JSON salvage, targeted missing-index retries, and explicit `verifier_incomplete` fail-closed rejection (`0` `verifier_incomplete` rejections and `97.44%` symmetric `Run A` vs `Run B` overlap across `Godzilla`, `octopus`, and `the moon`).
