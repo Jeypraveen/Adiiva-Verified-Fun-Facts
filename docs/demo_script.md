@@ -1,11 +1,11 @@
 # 5-Minute Demo Video Script (Target Runtime: 4:35)
 
-> **Recording Setup**: Split screen - **Terminal** on the left (`curl` / CLI), **Browser (`https://adiiva-verified-fun-facts.onrender.com` playground and `/docs`)** on the right. Never open or echo `.env` on screen.
+> **Recording Setup**: Split screen - **Terminal** on the left (`curl` / CLI), **Browser (`https://adiiva-verified-fun-facts.onrender.com` playground and `/docs`)** on the right. Before recording (off-screen), export `$env:ADMIN_API_KEY` in the shell so the value is never opened, typed, or echoed on screen.
 
 ---
 
 ## `[0:00 - 0:30]` 1. Goal & Two-Path Architecture (30s)
-- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.31 to $0.34` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite, serving `p99` server fetches in `34.9 milliseconds` under `1,412 RPS` local load and `44.8 milliseconds` live on Render + Turso."*
+- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.31 to $0.34` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite. In our 2,500-request probe at `381 RPS`, local server `p99` was `34.9 milliseconds` (`44.8 milliseconds` live on Render + Turso); our `1,412 RPS` Locust run measured only client latency (`p99` `95 milliseconds`), and `2,000 RPS` was not reached."*
 - **Show**: Flash the Mermaid diagram in [design_note.md](design_note.md).
 
 ---
@@ -46,16 +46,20 @@
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=dog&reader_id=demo_kid_2"
      ```
      - Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`queued_for_generation: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
-  4. **Public Fact Audit & Admin Recall With Recorded Reason**:
+  4. **Public Fact Audit & Live Admin Recall (`cow` Fact Ending `"so they're very active..."`)**:
+     - Audit `fact_64908934fe01c8a6` (*"Cattle sleep only about four hours a day, so they're very active during the rest of the time."*), recall it live with reason `"unsupported clause"` using `$env:ADMIN_API_KEY` (never echoed; do not pass `-v`), then fetch `cow` with a new reader ID (`demo_kid_after_recall`) to prove it is gone:
      ```powershell
-     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/<FACT_ID>/audit"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/fact_64908934fe01c8a6/audit"
+     curl.exe -s -X POST "https://adiiva-verified-fun-facts.onrender.com/facts/fact_64908934fe01c8a6/recall" -H "X-Admin-Key: $env:ADMIN_API_KEY" -H "Content-Type: application/json" -d "{\"reason\": \"unsupported clause\"}"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=cow&reader_id=demo_kid_after_recall&limit=5"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/fact_64908934fe01c8a6/audit"
      ```
-     - Show stored evidence, 7 checks, cost, and explain how `POST /facts/<FACT_ID>/recall` marks `status: "recalled"` with a durable reason in Turso and holds any future ingest citing that recalled evidence.
+     - Point out: `demo_kid_after_recall` receives only the 2 remaining `Cattle` facts (the recalled fact is gone immediately), `/audit` shows `status: "recalled"` with recorded reason `"unsupported clause"` persisted in Turso, and any future ingest citing that recalled evidence is held (`409`).
 
 ---
 
 ## `[3:45 - 4:35]` 4. Benchmark, Evaluation & Honest Failure Modes (50s)
 - **Show** [evaluation_and_benchmark.md](evaluation_and_benchmark.md):
   - **4-Model Benchmark**: `gpt-oss-20b` solo (`$0.1756/1K`, `94.20%` True+Safe, `43.48%` All-6) matched or beat the deployed `20b + 120b` hybrid (`$0.3109/1K`, `93.22%` True+Safe, `42.37%` All-6) at lower cost, while `qwen/qwen3.8-27b` (`$1.6159/1K`) and `gemini-3.5-flash-lite` (`$0.6957/1K`) exceeded the `$0.50/1K` cap.
-  - **Measured Evaluation**: `89.86%` (`62/69`) True+Safe and `34.78%` (`24/69`) All-6 external `gemini-3.8-flash` judge agreement, `66.67%` (`24/36`) content recall, `80.83%` directional (`82.83%` symmetric) uncached rerun overlap, and `1,411.7 RPS` / `34.9 ms` server `p99` over `25,069` facts locally (`44.8 ms` server `p99` live on Render + Turso).
+  - **Measured Evaluation**: `89.86%` (`62/69`) True+Safe and `34.78%` (`24/69`) All-6 external `gemini-3.8-flash` judge agreement, `66.67%` (`24/36`) content recall, `80.83%` directional (`82.83%` symmetric) uncached rerun overlap, and `34.9 ms` server `p99` in the `2,500`-request probe at `381 RPS` over `25,069` facts locally (`1,412 RPS` Locust measured client `p99 = 95 ms` only; `2,000 RPS` was not reached; `44.8 ms` server `p99` live on Render + Turso).
   - **What does not work yet**: Call out `fun_score = 3` leniency (including *Llanfair Kilgeddin* village padding), the `7 / 69` True/Safe slips (dropped hedges and 1 octopus `gonad` anatomy fact), scaled-number normalization (`"46 to 70 million"`), and low `min_age = 6` count (`2 / 69`).

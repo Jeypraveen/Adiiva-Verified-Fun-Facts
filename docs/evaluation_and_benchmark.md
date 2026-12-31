@@ -74,9 +74,9 @@ Tested via two fresh live uncached passes (`Run A` vs `Run B`) on `Godzilla`, `o
 ### 1.4 Fetch Latency Under Load & Test Methodology
 Measured separately on a `>60s` large local catalogue and on the live deployed Render + Turso service ([../results/load_test_results.json](../results/load_test_results.json)):
 
-1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL:
-   - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`** (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`).
-   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1` burst RPS)**:
+1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL (`2,000 RPS` was **not** reached on the single-worker prototype):
+   - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; this run measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**, not server handler latency (`2,000 RPS` was not reached).
+   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server `p99 = 34.941 ms` was measured in this `2,500`-request probe at **`381.1 RPS`**:
 
 | Local `25,069`-Fact Query Category | Requests | Server `p50` | Server `p95` | Server `p99` | `< 50 ms` Target |
 | :--- | ---: | ---: | ---: | ---: | :---: |

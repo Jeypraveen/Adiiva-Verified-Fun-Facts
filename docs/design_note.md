@@ -22,7 +22,7 @@ flowchart LR
         N -->|Fail or >10 cap| A
     end
 
-    subgraph P2["Part 2: Store & Fetch (Zero LLM Calls, Server p99 = 34.9 ms Local / 44.8 ms Live)"]
+    subgraph P2["Part 2: Store & Fetch (Zero LLM Calls, Server p99 = 34.9 ms @ 381 RPS / 44.8 ms Live)"]
         F["GET /fetch (topic, reader_id, age_band, strictness, sense)"] --> M["In-RAM Matcher (Alias + 1-Delete/Prefix Fuzzy + Word Guard)"]
         M -->|Unknown Topic| X["Record topic_miss_queue + Fast Miss (29.3 ms p99)"]
         M -->|Topic ID(s)| C["Per-Topic LRU Active Fact Cache (60s TTL)"]
@@ -57,7 +57,7 @@ flowchart LR
 
 ### Built Prototype (`SQLite WAL` + `Turso Cloud SQLite`)
 - **Storage & Atomic Claims**: Local runs use `sqlite3` (WAL); the live Render service uses Turso `/v2/pipeline` conditional batches (issuing `ROLLBACK` if `COMMIT` fails). `reader_seen` uses atomic `INSERT OR IGNORE ... RETURNING fact_id` claims with lost-race refill so concurrent pods never repeat a fact.
-- **Matching, Caching & Recall**: `TopicMatcher` strips conversational filler (`"Messi facts"`), normalizes articles/plurals, maps Wikidata aliases (`"cow"` to `Cattle`), and indexes **1-character deletions plus 2-character prefixes** (`d <= 1` on `3-5` chars, `d <= 2` on `6+` chars with `>= 75%` similarity) guarded by `english_common_words.txt`. Unknown misses record demand in `topic_miss_queue` (`29.341 ms` local p99) without LLM calls. Active facts sit in a bounded per-topic LRU cache (`60s` TTL). `POST /catalogue/ingest` re-fetches server evidence and runs `120B` fail-closed; `POST /facts/{id}/recall` writes a durable reason, evicts cache, and holds new facts citing recalled evidence.
+- **Matching, Caching & Recall**: `TopicMatcher` strips conversational filler (`"Messi facts"`), normalizes articles/plurals, maps Wikidata aliases (`"cow"` to `Cattle`), and indexes **1-character deletions plus 2-character prefixes** (`d <= 1` on `3-5` chars, `d <= 2` on `6+` chars with `>= 75%` similarity) guarded by `english_common_words.txt`. Unknown misses record demand in `topic_miss_queue` (`29.341 ms` local p99) without LLM calls. Active facts sit in a bounded per-topic LRU cache (`60s` TTL). On the single-worker prototype (`25,069` facts), server `p99 = 34.941 ms` was measured in the `2,500`-request probe at `381.1 RPS`, while the `1,411.7 RPS` Locust run measured only client latency (`p99 = 95.0 ms`); `2,000 RPS` was not reached (`44.849 ms` server p99 on live Render + Turso). `POST /catalogue/ingest` re-fetches server evidence and runs `120B` fail-closed; `POST /facts/{id}/recall` writes a durable reason, evicts cache, and holds new facts citing recalled evidence.
 
 ### Scaling to Constraints (`50M` Facts, `1M` Topics, `5M` Readers, `2,000` RPS, `p99 < 50 ms`)
 All components below beyond the single-worker prototype are **proposed, not built**:
@@ -73,12 +73,12 @@ All components below beyond the single-worker prototype are **proposed, not buil
 | **Redis HA Cluster** | 2 x 16 GB multi-AZ (topic cache, bitmasks, Pub/Sub) | `$180` | `$180` |
 | **Ingestion Workers & R2/S3** | 2 x 4-vCPU dump/ONNX workers + 500 GB cold audit | `$78` | `$78` |
 | **Groq LLM Spend** | `3,000 x 1K` kept @ measured `$0.3109 / 1K` (`~2.85B` tok) | **`$933`** | **`$466`** |
-| **Projected Monthly Total** | **All constraints met (`p99 ~14-20 ms < 50 ms`)** | **`$1,541 / mo`** | **`$1,074 / mo`** |
+| **Projected Monthly Total** | **Estimates only, not load-tested** | **`$1,541 / mo`** | **`$1,074 / mo`** |
 
 ---
 
 ## 4. Key Design Trade-Offs
 
 - **Evidence-Bound RAG vs. Parametric Recall**: Restricting generation to retrieved wiki text omits trivia outside the article, but bounds fabrication and lets thin topics return `0` facts cleanly.
-- **Hybrid `20B + 120B` vs. `20B` Solo**: The frozen prototype pairs `gpt-oss-20b` with `gpt-oss-120b` (`$0.3109/1K`), **but** `gpt-oss-20b` alone matched or beat the hybrid on external judge agreement (`94.20%` vs `93.22%` True & Safe; `43.48%` vs `42.37%` All 6 checks) at lower cost (`$0.1756/1K`) and latency (`948.8` vs `1,009.2 ms`/call), while both padded *Llanfair Kilgeddin* (`7/7` kept).
+- **Hybrid `20B + 120B` vs. `20B` Solo**: The frozen prototype pairs `gpt-oss-20b` with `gpt-oss-120b` (`$0.3109/1K`), **but** `gpt-oss-20b` alone matched or beat the hybrid on external judge agreement (`94.20%` vs `93.22%` True & Safe; `43.48%` vs `42.37%` All 6 checks) at lower cost (`$0.1756/1K`) and latency (`948.8` vs `1,009.2 ms`/call), while both padded *Llanfair Kilgeddin* (`7/7` kept). I keep the hybrid deployed because samples and results were frozen on it; that a separate verifier is safer is my untested judgement.
 - **Low Reasoning Effort & Synchronous Write-Through**: `low` reasoning keeps reasoning tokens to `24.2%` of sample cost (avoiding `medium` budget blowups), and synchronous `reader_seen` DB claims trade `~20-35 ms` write latency for zero repeat-fact risk across restarts.

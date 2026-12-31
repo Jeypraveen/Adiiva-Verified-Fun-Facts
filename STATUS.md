@@ -38,7 +38,7 @@
    - `qwen3_8_27b_only`: `51/97` kept (`1/8` on *Llanfair Kilgeddin*), **`$1.6159/1K`** (`> $0.50`), `1,163.5 ms`/call; True+Safe **`96.08%` (`49/51`)**, All-6 **`56.86%` (`29/51`)**.
    - `gemini_3_5_flash_lite_only`: `35/51` kept (`1/2` on *Llanfair Kilgeddin*), **`$0.6957/1K`** (`> $0.50`), `1,105.6 ms`/call; True+Safe **`88.57%` (`31/35`)**, All-6 **`40.00%` (`14/35`)**.
 5. **Load Test & Live Latency ([results/load_test_results.json](results/load_test_results.json))**:
-   - Local `65s` / `25,069`-fact Locust (`50` users): **`1,411.7 RPS`** (`91,869` requests, `0` failures); `2,500`-request async probe server **`p50 = 0.160 ms`, `p95 = 1.857 ms`, `p99 = 34.941 ms`** (`< 50 ms`).
+   - Local `65s` / `25,069`-fact tests: server **`p50 = 0.160 ms`, `p95 = 1.857 ms`, `p99 = 34.941 ms`** (`< 50 ms`) was measured in the `2,500`-request async probe at **`381.1 RPS`**. The `50`-user Locust run at **`1,411.7 RPS`** (`91,869` requests, `0` failures) measured **only client latency (`client p99 = 95.0 ms`)**. **`2,000 RPS` was not reached**.
    - Live Render + Turso `30`-request probe (`https://adiiva-verified-fun-facts.onrender.com`): server **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`** (`< 50 ms`; WAN client RTT `p50 = 323.687 ms`).
 6. **Design Note ([docs/design_note.md](docs/design_note.md))**: Rendered at `2.54 cm` margins and `11 pt` font -> **`<= 4` pages** on both US Letter and A4, with unbuilt 50M-scale components explicitly labelled `proposed, not built` and monthly LLM cost computed at `$0.3109 / 1,000` (`$1,541/mo` sync, `$1,074/mo` with Groq Batch).
 
