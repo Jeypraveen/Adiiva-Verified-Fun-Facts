@@ -38,10 +38,10 @@ _FALLBACK_SHORT_WORDS: frozenset[str] = frozenset(
         "goose", "gum", "hail", "hare", "hawk", "heat", "hen", "hill", "hive", "hog",
         "how", "ice", "ink", "iron", "jade", "jaw", "jay", "jazz", "jet", "kelp",
         "king", "kite", "kiwi", "lake", "lamb", "lava", "leaf", "lead", "lion", "lynx",
-        "map", "mars", "mercy", "milk", "mint", "mist", "mole", "moon", "moss", "moth",
-        "mud", "mule", "newt", "noon", "oak", "oat", "oil", "orca", "ore", "owl",
+        "map", "mars", "meow", "mercy", "milk", "mint", "mist", "mole", "moo", "moon", "moss", "moth",
+        "mud", "mule", "neigh", "newt", "noon", "oak", "oat", "oil", "oink", "orca", "ore", "owl",
         "ox", "oxen", "palm", "pear", "peat", "pig", "pine", "plum", "pond", "pony",
-        "puma", "rain", "ram", "rat", "ray", "reef", "rice", "ring", "road", "rock",
+        "puma", "quack", "rain", "ram", "rat", "ray", "reef", "rice", "ring", "road", "roar", "rock",
         "rose", "ruby", "rust", "rye", "salt", "sand", "seal", "seed", "ship", "silk",
         "skin", "sky", "slug", "snow", "soap", "soil", "song", "soon", "soup", "star",
         "stem", "sun", "swan", "tea", "tide", "tin", "toad", "tree", "tuna", "vole",
@@ -64,6 +64,29 @@ def _load_common_english_words() -> frozenset[str]:
 COMMON_ENGLISH_WORDS: frozenset[str] = _load_common_english_words()
 # Keep backwards-compatible export name if referenced by tests
 COMMON_DISTINCT_SHORT_WORDS: frozenset[str] = COMMON_ENGLISH_WORDS
+
+
+_QUERY_PREFIX_FILLER_RE = re.compile(
+    r"^(?:(?:give\s+me|show\s+me|tell\s+me)\s+)?(?:(?:some|fun|cool|interesting)\s+)?"
+    r"(?:(?:facts?|info|information|trivia|things?\s+to\s+know)\s+(?:about|on|for|of)\s+|about\s+)",
+    re.IGNORECASE,
+)
+_QUERY_SUFFIX_FILLER_RE = re.compile(
+    r"\s+(?:fun\s+facts?|cool\s+facts?|facts?|trivia|info|information)$",
+    re.IGNORECASE,
+)
+
+
+def strip_conversational_query_filler(raw: str) -> str:
+    """Strip conversational wrappers ('facts about octopus', 'Messi facts') while preserving bare topics."""
+    s = (raw or "").strip()
+    s2 = _QUERY_PREFIX_FILLER_RE.sub("", s).strip()
+    if s2:
+        s = s2
+    s3 = _QUERY_SUFFIX_FILLER_RE.sub("", s).strip()
+    if s3:
+        s = s3
+    return s
 
 
 def normalize_alias_key(raw: str) -> str:
@@ -142,7 +165,7 @@ class MatchResult:
 
 
 class TopicMatcher:
-    """In-RAM exact + plural-stemmed + SymSpell delete-indexed topic resolver."""
+    """Compact in-RAM exact + plural-stemmed + 1-delete/prefix2 fuzzy topic resolver (~20x lower RAM)."""
 
     def __init__(
         self,
@@ -153,7 +176,10 @@ class TopicMatcher:
         self.max_delete_distance = max_delete_distance
         self.topic_sense_labels = dict(topic_sense_labels)
         self.exact_map: dict[str, list[str]] = {}
-        self.delete_index: dict[str, set[str]] = {}
+        # Compact 1-delete symmetric index (catches all d<=1 edits + adjacent transpositions)
+        self.delete_index: dict[str, list[str]] = {}
+        # Compact 2-char initial prefix index for d==2 typos on 6+ char aliases (1-2 entries/alias)
+        self.prefix2_index: dict[str, list[str]] = {}
 
         for raw_alias, tids in alias_to_topic_ids.items():
             norm_raw = normalize_alias_key(raw_alias)
@@ -179,11 +205,26 @@ class TopicMatcher:
         for alias_key in self.exact_map:
             if len(alias_key) < 3:
                 continue
-            dist_cap = 1 if len(alias_key) <= 5 else self.max_delete_distance
-            for d_str in _generate_deletes(alias_key, dist_cap):
-                self.delete_index.setdefault(d_str, set()).add(alias_key)
+            capped_key = alias_key[:24]
+            for d_str in _generate_deletes(capped_key, 1):
+                self.delete_index.setdefault(d_str, []).append(alias_key)
+            if self.max_delete_distance >= 2 and len(alias_key) >= 6:
+                p2 = alias_key[:2]
+                self.prefix2_index.setdefault(p2, []).append(alias_key)
+                swapped_p2 = alias_key[1] + alias_key[0]
+                if swapped_p2 != p2:
+                    self.prefix2_index.setdefault(swapped_p2, []).append(alias_key)
 
     def match(self, raw_query: str, *, sense_filter: str | None = None) -> MatchResult:
+        res = self._match_single(raw_query, sense_filter=sense_filter)
+        if res.matched_topic_ids or res.match_strategy == "sense_miss":
+            return res
+        stripped = strip_conversational_query_filler(raw_query)
+        if stripped and normalize_alias_key(stripped) != normalize_alias_key(raw_query):
+            return self._match_single(stripped, sense_filter=sense_filter)
+        return res
+
+    def _match_single(self, raw_query: str, *, sense_filter: str | None = None) -> MatchResult:
         norm = normalize_alias_key(raw_query)
         if not norm:
             return MatchResult()
@@ -197,7 +238,7 @@ class TopicMatcher:
         if sing in self.exact_map:
             return self._finalize(self.exact_map[sing], "stemmed_alias", sing, sense_filter)
 
-        # 3. SymSpell delete-indexed fuzzy lookup
+        # 3. Compact 1-delete + prefix2 fuzzy lookup
         if len(sing) < 3:
             return MatchResult()
 
@@ -210,12 +251,17 @@ class TopicMatcher:
         if norm in COMMON_ENGLISH_WORDS or sing in COMMON_ENGLISH_WORDS:
             return MatchResult()
 
-        q_dist_cap = 1 if len(sing) <= 5 else self.max_delete_distance
         candidate_aliases: set[str] = set()
-        for q_del in _generate_deletes(sing, q_dist_cap):
+        for q_del in _generate_deletes(sing[:24], 1):
             hits = self.delete_index.get(q_del)
             if hits:
                 candidate_aliases.update(hits)
+        if self.max_delete_distance >= 2 and len(sing) >= 6:
+            p2_hits = self.prefix2_index.get(sing[:2])
+            if p2_hits:
+                for cand in p2_hits:
+                    if abs(len(sing) - len(cand)) <= self.max_delete_distance:
+                        candidate_aliases.add(cand)
 
         best_alias: str | None = None
         best_key: tuple[int, int, float] | None = None

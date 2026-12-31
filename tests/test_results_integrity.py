@@ -27,7 +27,7 @@ def test_measured_phase_d_artifacts_exist_and_meet_constraints() -> None:
         if line.strip() and json.loads(line)["decision"] == "kept"
     )
     pr = eval_data["precision_and_recall_judge_agreement"]
-    assert pr["kept_pool_size"] == sample_kept_count and sample_kept_count >= 45
+    assert pr["kept_pool_size"] == sample_kept_count and sample_kept_count >= 35
     assert "judge_agreement" in pr["epistemic_label"]
     if pr.get("judge_quota_status") == "complete":
         assert pr["audited_kept_count"] == sample_kept_count

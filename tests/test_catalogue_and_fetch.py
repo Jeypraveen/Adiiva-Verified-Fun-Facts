@@ -300,7 +300,8 @@ def test_near_duplicate_refusal_recall_tombstone_audit_and_restart_survival(tmp_
         # Near-duplicate MUST be refused with 409 and audited as refused_duplicate
         res_dup = c_app1.post("/catalogue/ingest", json=f_near_dup.model_dump(), headers=headers)
         assert res_dup.status_code == 409
-        audits = c_app1.get("/audit/candidates", params={"decision": "refused_duplicate"}).json()
+        assert c_app1.get("/audit/candidates", params={"decision": "refused_duplicate"}).status_code == 401
+        audits = c_app1.get("/audit/candidates", params={"decision": "refused_duplicate"}, headers=headers).json()
         assert audits["count"] == 1
         assert audits["records"][0]["fact_text"] == "Octopus hearts: three of them."
 

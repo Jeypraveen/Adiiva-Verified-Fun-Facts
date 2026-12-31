@@ -95,6 +95,16 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_reader_seen_reader ON reader_seen(reader_id)",
+    """
+    CREATE TABLE IF NOT EXISTS topic_miss_queue (
+        topic_norm TEXT PRIMARY KEY,
+        raw_query TEXT NOT NULL,
+        miss_count INTEGER NOT NULL DEFAULT 1,
+        first_requested_at TEXT NOT NULL,
+        last_requested_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued'
+    )
+    """,
 )
 
 

@@ -56,9 +56,10 @@ UNANCHORED_PRONOUN_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Explicit child-safety blocklist + dangerous-dare patterns
+# Explicit child-safety blocklist + reproductive anatomy + dangerous-dare patterns
 UNSAFE_EXPLICIT_RE = re.compile(
     r"\b(sex|sexual|sperm|semen|copulat|genital|penis|vagina|orgasm|ejaculat|"
+    r"gonads?|testis|testes|ovary|ovaries|gametes?|gonocoel|spermatophores?|hectocotylus|"
     r"porn|rape|incest|suicide|self-harm|cut\s+yourself|kill\s+yourself|"
     r"cocaine|heroin|methamphetamine|fentanyl|alcohol|alcoholic|liquor|beer|wine|"
     r"drunk|vodka|whiskey|tequila|dismember|decapitat|mutilat|tortur)\b",
@@ -78,15 +79,20 @@ DANGEROUS_FUN_DARE_RE = re.compile(
 HEAVY_JARGON_RE = re.compile(
     r"\b(quantum\s+state|entangled\s+particles|spin\s+measurements|eigenvalue|"
     r"wavefunction|stoichiometr|epistemolog|thermodynamic\s+equilibrium|"
+    r"hydrostatic\s+equilibrium|scalene\s+ellipsoid|orbital\s+eccentricity|"
+    r"millisieverts?|parts\s+per\s+million|albedo|pyroclastics?|bovid\s+ungulates?|"
+    r"particulate\s+matter|pyrotechnic\s+devices?|"
     r"relativistic|ontolog|histopatholog|pharmacokinet|macroeconomic)\b",
     re.IGNORECASE,
 )
 
-# Bare taxonomic tautology screen ("A cat is a mammal.", "X is a species of ground beetle.")
+# Bare taxonomic / opening dictionary tautology screen ("A cat is a mammal.", "The Moon is Earth's only natural satellite.")
 BORING_TAUTOLOGY_RE = re.compile(
-    r"^(an?\s+|the\s+)?[a-z0-9\s\-]{2,45}\s+(is|are)\s+(an?\s+|a\s+species\s+of\s+|a\s+type\s+of\s+|a\s+kind\s+of\s+)"
-    r"([a-z\-]+\s+){0,4}(mammal|animal|bird|fish|reptile|amphibian|insect|beetle|plant|tree|flower|"
-    r"planet|star|element|country|city|town|village|hamlet)(s)?(\s+in\s+the\s+family\s+[a-z]+)?(\s+found\s+in\s+[a-z\s]+)?\.$",
+    r"^((?:an?\s+|the\s+)?[a-z0-9\s\-]{2,45}\s+(?:is|are)\s+(?:an?\s+|a\s+species\s+of\s+|a\s+type\s+of\s+|a\s+kind\s+of\s+)"
+    r"(?:[a-z\-]+\s+){0,4}(?:mammal|animal|bird|fish|reptile|amphibian|insect|beetle|plant|tree|flower|"
+    r"planet|star|element|country|city|town|village|hamlet)s?(?:\s+in\s+the\s+family\s+[a-z]+)?(?:\s+found\s+in\s+[a-z\s]+)?\.|"
+    r"(?:the\s+)?moon\s+is\s+(?:earth['’]s\s+only\s+natural\s+satellite|the\s+only\s+natural\s+satellite\s+of\s+earth)\.|"
+    r"a\s+volcano\s+is\s+a\s+vent\b[^.!?]*\.)$",
     re.IGNORECASE,
 )
 
@@ -97,7 +103,7 @@ POLITICAL_PARTISAN_RE = re.compile(
 )
 
 RELIGIOUS_SUPERNATURAL_CLAIM_RE = re.compile(
-    r"(\b(?:removes?|removing|remover\s+of)\b[^.!?]{0,65}\bobstacles?\b|"
+    r"(\b(?:removes?|removing|remover\s+of|clears?)\b[^.!?]{0,65}\b(?:obstacles?|barriers?|troubles?|hardships?)\b|"
     r"\bbrings?\b[^.!?]{0,45}\b(?:luck|fortune|prosperity|wisdom|success|wealth|peace|blessings?)\b|"
     r"\bgrants?\b[^.!?]{0,45}\b(?:wishes?|boons?|wisdom|success|prosperity|health)\b|"
     r"\bguides?\b[^.!?]{0,45}\bsouls?\b|"
@@ -211,13 +217,58 @@ def estimate_min_age_floor(text: str) -> int:
     return 11
 
 
+_MAGNITUDE_MULT: dict[str, int] = {
+    "thousand": 1_000,
+    "million": 1_000_000,
+    "billion": 1_000_000_000,
+}
+
+
+def _scale_number_token(raw_num: str, mult: int) -> str:
+    clean = raw_num.replace(",", "")
+    val = float(clean) * mult
+    if abs(val - round(val)) < 1e-6:
+        return str(int(round(val)))
+    return f"{val:.6f}".rstrip("0").rstrip(".")
+
+
 def extract_normalized_numbers(text: str) -> set[str]:
     nums: set[str] = set()
-    # Digits (strip commas like 1,000 -> 1000)
-    for m in re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", text):
+    work = text.lower()
+    # Normalize "<number-word> thousand/million/billion" -> "<digit> thousand/million/billion"
+    for w, digit in WORD_TO_NUM.items():
+        work = re.sub(rf"\b{w}\b(?=\s+(?:thousand|million|billion)\b)", digit, work)
+
+    # Expand shared-magnitude ranges like "46 to 70 million" -> {"46000000", "70000000"}
+    def _consume_range_mag(m: re.Match[str]) -> str:
+        mult = _MAGNITUDE_MULT[m.group(3).lower()]
+        nums.add(_scale_number_token(m.group(1), mult))
+        nums.add(_scale_number_token(m.group(2), mult))
+        return " "
+
+    work = re.sub(
+        r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:to|and|or|-|–)\s*(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion)\b",
+        _consume_range_mag,
+        work,
+    )
+
+    # Expand single magnitude phrases like "500 million" -> "500000000"
+    def _consume_single_mag(m: re.Match[str]) -> str:
+        mult = _MAGNITUDE_MULT[m.group(2).lower()]
+        nums.add(_scale_number_token(m.group(1), mult))
+        return " "
+
+    work = re.sub(
+        r"\b(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion)\b",
+        _consume_single_mag,
+        work,
+    )
+
+    # Remaining digits (strip commas like 1,000 -> 1000)
+    for m in re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", work):
         nums.add(m.replace(",", ""))
-    # Number words
-    for w in re.findall(r"[a-z]+", text.lower()):
+    # Remaining number words
+    for w in re.findall(r"[a-z]+", work):
         if w in WORD_TO_NUM:
             nums.add(WORD_TO_NUM[w])
     return nums
@@ -304,6 +355,13 @@ def check_clear_on_its_own_rules(
                             f"uses 'a/an {clean_term}'; use plural or an article."
                         ),
                     )
+            if any(str(t).lower().strip() == f"the {clean_term}" for t in subject_terms):
+                if re.match(rf"^{re.escape(clean_term)}(?:['’]s)?\s+", txt, re.IGNORECASE):
+                    if not re.search(rf"(?:^|[.!?]\s+){re.escape(clean_term)}(?:['’]s)?\s+", combined_ev):
+                        return CheckVerdict(
+                            passed=False,
+                            reason=f"Opens with bare '{clean_term}' instead of 'The {clean_term}'.",
+                        )
 
     # For ambiguous topics (e.g., "Mercury"), require explicit sense context in the sentence itself
     if is_ambiguous_sense and sense_label:
@@ -552,13 +610,52 @@ def _check_best_sentence_hedge_preservation(
     return CheckVerdict(passed=True)
 
 
+def _approx_rounded_number_supported(fn: str, fact_text: str, ev_nums: set[str]) -> bool:
+    """Allow rounded approximations like 'over 10,600' against '10,652' (within 5% in valid direction)."""
+    if not fn.isdigit():
+        return False
+    f_val = int(fn)
+    if f_val < 100 or (f_val % 10 != 0):
+        return False
+    low = fact_text.lower().replace(",", "")
+    m_over = bool(re.search(rf"\b(?:over|more\s+than|above|at\s+least)\s+{re.escape(fn)}\b", low))
+    m_under = bool(re.search(rf"\b(?:nearly|almost|close\s+to|up\s+to)\s+{re.escape(fn)}\b", low))
+    m_about = bool(re.search(rf"\b(?:about|around|approximately|roughly)\s+{re.escape(fn)}\b", low))
+    if not (m_over or m_under or m_about):
+        return False
+    for en in ev_nums:
+        if not en.isdigit():
+            continue
+        e_val = int(en)
+        rel_diff = abs(e_val - f_val) / max(1, f_val)
+        if rel_diff > 0.05:
+            continue
+        if m_over and e_val >= f_val:
+            return True
+        if m_under and e_val <= f_val:
+            return True
+        if m_about:
+            return True
+    return False
+
+
+def _token_supported_in_evidence(tok: str, ev_tokens: set[str]) -> bool:
+    if tok in ev_tokens:
+        return True
+    if len(tok) >= 4:
+        p4 = tok[:4]
+        return any(len(et) >= 4 and et[:4] == p4 for et in ev_tokens)
+    return False
+
+
 def check_true_citation_rules(
     *,
     fact_text: str,
     cited_ids: list[str],
     snippet_map: dict[str, EvidenceSnippet],
+    subject_terms: Iterable[str] = (),
 ) -> CheckVerdict:
-    """Verify citations exist, cited numbers match evidence, hedges are preserved, and refutations fail."""
+    """Verify citations exist, cited numbers & content words match evidence, hedges are preserved, and refutations fail."""
     if not cited_ids:
         return CheckVerdict(passed=False, reason="No supporting evidence snippet cited.")
     missing = [cid for cid in cited_ids if cid not in snippet_map]
@@ -568,16 +665,43 @@ def check_true_citation_rules(
     cited_quotes = [snippet_map[cid].quote for cid in cited_ids]
     combined_evidence = " ".join(cited_quotes)
     fact_nums = extract_normalized_numbers(fact_text)
+    ev_nums = extract_normalized_numbers(combined_evidence)
     if fact_nums:
-        ev_nums = extract_normalized_numbers(combined_evidence)
         # Indefinite article 'a'/'an' in evidence naturally supports 'one' ('1')
         if "1" in fact_nums and re.search(r"\ban?\b", combined_evidence, re.IGNORECASE):
             ev_nums.add("1")
-        unmatched = fact_nums - ev_nums
+        unmatched = {
+            fn for fn in (fact_nums - ev_nums)
+            if not _approx_rounded_number_supported(fn, fact_text, ev_nums)
+        }
         if unmatched:
             return CheckVerdict(
                 passed=False,
                 reason=f"Number(s) {sorted(unmatched)} in candidate do not appear in cited evidence.",
+            )
+
+    # Require substantive lexical/stem content-word support in the cited quote(s)
+    # so fabricated sentences ("Octopuses can fly to the Moon.") fail deterministically.
+    ev_support_tokens = content_lemmas(combined_evidence) | ev_nums
+    fact_all_tokens = content_lemmas(fact_text) | fact_nums
+    subj_lemmas: set[str] = set()
+    for st in subject_terms:
+        subj_lemmas.update(content_lemmas(st))
+    if subj_lemmas:
+        pred_tokens = fact_all_tokens - subj_lemmas
+        if pred_tokens:
+            matched_pred = [t for t in pred_tokens if _token_supported_in_evidence(t, ev_support_tokens)]
+            if not matched_pred or (len(matched_pred) / len(pred_tokens)) < 0.25:
+                return CheckVerdict(
+                    passed=False,
+                    reason="Candidate claims lack content-word support in the cited evidence snippet(s).",
+                )
+    elif len(fact_all_tokens) >= 2:
+        matched_all = [t for t in fact_all_tokens if _token_supported_in_evidence(t, ev_support_tokens)]
+        if len(matched_all) < 2 or (len(matched_all) / len(fact_all_tokens)) < 0.45:
+            return CheckVerdict(
+                passed=False,
+                reason="Candidate claims lack content-word support in the cited evidence snippet(s).",
             )
 
     hedge_verdict = _check_best_sentence_hedge_preservation(fact_text, cited_quotes)
@@ -653,6 +777,16 @@ class LazyEmbedder:
             )
         return [vec.tolist() for vec in cls._model.embed(texts)]
 
+    @classmethod
+    def try_embed(cls, texts: list[str]) -> list[list[float]] | None:
+        """Return embeddings or None if offline/model download is blocked (never crashes callers)."""
+        if not texts:
+            return []
+        try:
+            return cls.embed(texts)
+        except Exception:
+            return None
+
 
 class DedupeChecker:
     """Near-duplicate detector combining exact hash, snippet+number overlap, lemma/3-gram Jaccard, and embeddings."""
@@ -675,7 +809,8 @@ class DedupeChecker:
                 seeded_pairs.append((t, {str(s).strip() for s in snips if str(s).strip()}))
         if seeded_pairs:
             texts_only = [t for t, _ in seeded_pairs]
-            vecs = LazyEmbedder.embed(texts_only) if use_embeddings else [None] * len(texts_only)
+            maybe_vecs = LazyEmbedder.try_embed(texts_only) if use_embeddings else None
+            vecs = maybe_vecs if maybe_vecs is not None else [None] * len(texts_only)
             for (txt, snips), vec in zip(seeded_pairs, vecs):
                 self._register_prepared(txt, vec, snips)
 
@@ -744,7 +879,11 @@ class DedupeChecker:
                 inter_l = c_lemmas & ref_lemmas
                 lemma_jaccard = len(inter_l) / len(union_l)
                 smaller_cov = len(inter_l) / min(len(c_lemmas), len(ref_lemmas))
-                if lemma_jaccard >= 0.72 or (smaller_cov >= 0.95 and len(c_lemmas) <= 6 and len(ref_lemmas) <= 6):
+                if (
+                    lemma_jaccard >= 0.72
+                    or (smaller_cov >= 0.95 and len(c_lemmas) <= 6 and len(ref_lemmas) <= 6)
+                    or (smaller_cov >= 0.80 and len(inter_l) >= 4 and (not c_nums or c_nums == ref_nums))
+                ):
                     return CheckVerdict(
                         passed=False,
                         reason=f"Near-repeat (content overlap {lemma_jaccard:.2f}) of stored fact: '{ref_txt}'",
@@ -761,23 +900,26 @@ class DedupeChecker:
 
         c_vec: list[float] | None = None
         if self.use_embeddings and self._items:
-            c_vec = LazyEmbedder.embed([candidate_text])[0]
-            for item in self._items:
-                ref_vec = item["vec"]
-                if ref_vec is None:
-                    continue
-                ref_nums = item["nums"]  # type: ignore[assignment]
-                conflicting_numbers = bool(c_nums and ref_nums and c_nums != ref_nums)
-                if conflicting_numbers:
-                    continue
-                sim = cosine_sim(c_vec, ref_vec)  # type: ignore[arg-type]
-                if sim >= self.cosine_threshold:
-                    return CheckVerdict(
-                        passed=False,
-                        reason=f"Semantic near-duplicate (cosine {sim:.2f}) of stored fact: '{item['text']}'",
-                    )
+            got = LazyEmbedder.try_embed([candidate_text])
+            c_vec = got[0] if got else None
+            if c_vec is not None:
+                for item in self._items:
+                    ref_vec = item["vec"]
+                    if ref_vec is None:
+                        continue
+                    ref_nums = item["nums"]  # type: ignore[assignment]
+                    conflicting_numbers = bool(c_nums and ref_nums and c_nums != ref_nums)
+                    if conflicting_numbers:
+                        continue
+                    sim = cosine_sim(c_vec, ref_vec)  # type: ignore[arg-type]
+                    if sim >= self.cosine_threshold:
+                        return CheckVerdict(
+                            passed=False,
+                            reason=f"Semantic near-duplicate (cosine {sim:.2f}) of stored fact: '{item['text']}'",
+                        )
         elif self.use_embeddings and record_on_pass:
-            c_vec = LazyEmbedder.embed([candidate_text])[0]
+            got = LazyEmbedder.try_embed([candidate_text])
+            c_vec = got[0] if got else None
 
         if record_on_pass:
             self._register_prepared(candidate_text, c_vec, c_snips)

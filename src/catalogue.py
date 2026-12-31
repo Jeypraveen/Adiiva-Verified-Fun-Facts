@@ -18,6 +18,7 @@ Core guarantees (docs/requirements.md Section 4):
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -37,6 +38,7 @@ from src.checks import (
     check_fun_rules,
     check_neutral_rules,
     check_safe_rules,
+    check_true_citation_rules,
     fact_norm_hash,
 )
 from src.config import Settings
@@ -95,6 +97,7 @@ class FetchResponse(BaseModel):
     matched_topic_ids: list[str] = Field(default_factory=list)
     ambiguous: bool = False
     available_senses: list[str] = Field(default_factory=list)
+    queued_for_generation: bool = False
     facts: list[ServedFact] = Field(default_factory=list)
     server_latency_ms: float
 
@@ -104,7 +107,6 @@ class _L1Snapshot:
     built_at: float
     matcher: TopicMatcher
     topics_by_id: dict[str, dict[str, Any]]
-    active_facts_by_topic: dict[str, list[dict[str, Any]]]
     total_active_facts: int
 
 
@@ -138,13 +140,52 @@ class CatalogueService:
         self.use_embeddings_for_ingest_dedupe = use_embeddings_for_ingest_dedupe
         self._cache_lock = threading.RLock()
         self._l1: _L1Snapshot | None = None
+        # Bounded per-topic LRU fact cache (never loads the entire facts table into RAM)
+        self._topic_facts_lru: OrderedDict[str, tuple[float, list[dict[str, Any]]]] = OrderedDict()
+        self._max_cached_topics = 2048
 
     def warm_cache(self) -> None:
-        self._get_l1()
+        snap = self._get_l1()
+        # Pre-warm small catalogues (<= 64 topics) so seeded topics serve with 0 cold DB hits
+        if len(snap.topics_by_id) <= 64:
+            for tid in list(snap.topics_by_id.keys()):
+                self.get_active_facts_for_topic(tid)
 
-    def invalidate_cache(self) -> None:
+    def invalidate_cache(self, topic_id: str | None = None) -> None:
         with self._cache_lock:
-            self._l1 = None
+            if topic_id is not None:
+                self._topic_facts_lru.pop(topic_id, None)
+                if self._l1 is not None:
+                    cnt_rows = self.db.query_all("SELECT COUNT(*) AS cnt FROM facts WHERE status = 'active'")
+                    self._l1.total_active_facts = int(cnt_rows[0]["cnt"]) if cnt_rows else 0
+            else:
+                self._l1 = None
+                self._topic_facts_lru.clear()
+
+    def get_active_facts_for_topic(self, topic_id: str) -> list[dict[str, Any]]:
+        """Fetch active facts for ONE topic via per-topic LRU + TTL cache (O(1) per topic at 50M scale)."""
+        now = time.monotonic()
+        with self._cache_lock:
+            entry = self._topic_facts_lru.get(topic_id)
+            if entry is not None and (now - entry[0]) < self.cache_ttl_seconds:
+                self._topic_facts_lru.move_to_end(topic_id)
+                return entry[1]
+
+        rows = self.db.query_all(
+            """
+            SELECT fact_id, topic_id, fact_text, min_age, safety_level, fun_score
+            FROM facts
+            WHERE topic_id = ? AND status = 'active'
+            ORDER BY fun_score DESC, fact_id ASC
+            """,
+            [topic_id],
+        )
+        with self._cache_lock:
+            self._topic_facts_lru[topic_id] = (time.monotonic(), rows)
+            self._topic_facts_lru.move_to_end(topic_id)
+            while len(self._topic_facts_lru) > self._max_cached_topics:
+                self._topic_facts_lru.popitem(last=False)
+        return rows
 
     def get_cached_topic_run(self, topic_query: str) -> TopicRunResult | None:
         """Return an immediate 0-LLM TopicRunResult if active facts already exist in the durable catalogue.
@@ -187,7 +228,8 @@ class CatalogueService:
             if t_meta:
                 title = t_meta["canonical_title"]
                 s_lbl = t_meta["sense_label"]
-                resolved_senses.append(f"{title} ({s_lbl})" if s_lbl else title)
+                has_paren = bool(s_lbl and f"({s_lbl.lower()})" in title.lower())
+                resolved_senses.append(title if (not s_lbl or has_paren) else f"{title} ({s_lbl})")
                 canonical_titles.append(title)
                 meta_by_title[title] = t_meta
 
@@ -304,19 +346,11 @@ class CatalogueService:
             return snap
 
     def _build_l1_snapshot(self) -> _L1Snapshot:
-        topic_rows, alias_rows, fact_rows = self.db.query_batch(
+        topic_rows, alias_rows, count_rows = self.db.query_batch(
             [
                 ("SELECT topic_id, canonical_title, sense_label, entity_kind, wikidata_qid FROM topics", ()),
                 ("SELECT alias_norm, topic_id FROM topic_aliases", ()),
-                (
-                    """
-                    SELECT fact_id, topic_id, fact_text, min_age, safety_level, fun_score
-                    FROM facts
-                    WHERE status = 'active'
-                    ORDER BY fun_score DESC, fact_id ASC
-                    """,
-                    (),
-                ),
+                ("SELECT COUNT(*) AS cnt FROM facts WHERE status = 'active'", ()),
             ]
         )
 
@@ -326,25 +360,23 @@ class CatalogueService:
         for ar in alias_rows:
             alias_map.setdefault(ar["alias_norm"], []).append(ar["topic_id"])
 
-        active_by_topic: dict[str, list[dict[str, Any]]] = {}
-        for fr in fact_rows:
-            active_by_topic.setdefault(fr["topic_id"], []).append(fr)
-
         matcher = TopicMatcher(alias_to_topic_ids=alias_map, topic_sense_labels=sense_labels)
+        total_active = int(count_rows[0]["cnt"]) if count_rows else 0
         return _L1Snapshot(
             built_at=time.monotonic(),
             matcher=matcher,
             topics_by_id=topics_by_id,
-            active_facts_by_topic=active_by_topic,
-            total_active_facts=len(fact_rows),
+            total_active_facts=total_active,
         )
 
     def stats(self) -> dict[str, Any]:
         snap = self._get_l1()
+        q_rows = self.db.query_all("SELECT COUNT(*) AS cnt FROM topic_miss_queue WHERE status = 'queued'")
         return {
             "backend": self.backend_kind,
             "topics": len(snap.topics_by_id),
             "active_facts": snap.total_active_facts,
+            "queued_misses": int(q_rows[0]["cnt"]) if q_rows else 0,
         }
 
     def register_topic_and_aliases(
@@ -405,7 +437,12 @@ class CatalogueService:
                 )
             )
 
+        existing_topic = self._l1 is not None and topic_id in self._l1.topics_by_id and not extra_aliases
         self.db.execute_batch(stmts)
+        if existing_topic and self._l1 is not None:
+            norm_rq = normalize_alias_key(raw_query) if raw_query else ""
+            if not norm_rq or norm_rq in self._l1.matcher.exact_map:
+                return topic_id
         self.invalidate_cache()
         return topic_id
 
@@ -435,10 +472,22 @@ class CatalogueService:
             self._insert_audit(record, decision="rejected", reasons=reasons, created_at=now)
             return False, "; ".join(reasons) or "Failed verification checks.", None
 
-        # Never trust caller-supplied check booleans blindly: enforce deterministic hard-veto checks at ingest boundary
+        # Never trust caller-supplied check booleans blindly: enforce deterministic hard-veto checks
+        # AND citation lexical/number/hedge grounding at the catalogue ingest boundary.
         subj_terms = [record.resolved_topic, record.topic_query, *extra_aliases]
+        snip_map = {e.snippet_id: e for e in record.evidence if e.snippet_id}
+        cited_ids = [e.snippet_id for e in record.evidence if e.snippet_id]
         boundary_failures: list[str] = []
         for chk_name, verdict in (
+            (
+                "true",
+                check_true_citation_rules(
+                    fact_text=record.fact_text,
+                    cited_ids=cited_ids,
+                    snippet_map=snip_map,
+                    subject_terms=subj_terms,
+                ),
+            ),
             (
                 "clear_on_its_own",
                 check_clear_on_its_own_rules(
@@ -456,25 +505,26 @@ class CatalogueService:
         ):
             if not verdict.passed:
                 boundary_failures.append(f"{chk_name}: {verdict.reason}")
-        if not record.evidence:
-            boundary_failures.append("true: Missing supporting evidence citation.")
         if boundary_failures:
             self._insert_audit(record, decision="rejected", reasons=boundary_failures, created_at=now)
             return False, "; ".join(boundary_failures), None
 
-        # Catalogue boundary near-duplicate refusal (checks all stored facts on this topic + global exact hash)
+        # Catalogue boundary near-duplicate refusal (checks BOTH active AND recalled tombstone facts!)
         n_hash = fact_norm_hash(record.fact_text)
         global_exact = self.db.query_all(
-            "SELECT fact_id, fact_text FROM facts WHERE norm_hash = ? LIMIT 1",
+            "SELECT fact_id, fact_text, status FROM facts WHERE norm_hash = ? LIMIT 1",
             [n_hash],
         )
         if global_exact:
-            reason = f"Exact normalized duplicate of stored fact ({global_exact[0]['fact_id']}): '{global_exact[0]['fact_text']}'"
+            reason = (
+                f"Exact normalized duplicate of {global_exact[0]['status']} fact "
+                f"({global_exact[0]['fact_id']}): '{global_exact[0]['fact_text']}'"
+            )
             self._insert_audit(record, decision="refused_duplicate", reasons=[reason], created_at=now)
             return False, reason, None
 
         topic_existing = self.db.query_all(
-            "SELECT fact_text, evidence_json FROM facts WHERE topic_id = ? AND status = 'active'",
+            "SELECT fact_text, evidence_json, status FROM facts WHERE topic_id = ?",
             [topic_id],
         )
         if topic_existing:
@@ -558,7 +608,7 @@ class CatalogueService:
                 ),
             ]
         )
-        self.invalidate_cache()
+        self.invalidate_cache(topic_id=topic_id)
         return True, None, fact_id
 
     def _insert_audit(
@@ -607,9 +657,10 @@ class CatalogueService:
         clean_reason = (reason or "").strip()
         if not clean_reason:
             raise ValueError("Recall reason must not be empty.")
-        rows = self.db.query_all("SELECT fact_id, status FROM facts WHERE fact_id = ?", [fact_id])
+        rows = self.db.query_all("SELECT fact_id, topic_id, status FROM facts WHERE fact_id = ?", [fact_id])
         if not rows:
             raise KeyError(f"Fact '{fact_id}' not found.")
+        rec_topic_id = str(rows[0]["topic_id"])
 
         if rows[0]["status"] == "recalled":
             prior = self.db.query_all(
@@ -640,9 +691,9 @@ class CatalogueService:
                 ),
             ]
         )
-        # Immediate synchronous L1 cache invalidation on this node (<1 ms);
+        # Immediate synchronous per-topic L1 cache eviction on this node (<1 ms);
         # multi-node workers converge within cache_ttl_seconds (60s).
-        self.invalidate_cache()
+        self.invalidate_cache(topic_id=rec_topic_id)
         return {
             "recall_id": recall_id,
             "fact_id": fact_id,
@@ -745,6 +796,27 @@ class CatalogueService:
 
         if not m_res.matched_topic_ids:
             miss_kind = "sense_not_found" if m_res.match_strategy == "sense_miss" else "unknown_topic"
+            queued = False
+            if miss_kind == "unknown_topic":
+                norm_miss = normalize_alias_key(topic)
+                if norm_miss and len(norm_miss) >= 2:
+                    now_q = utc_now_iso()
+                    self.db.execute_batch(
+                        [
+                            (
+                                """
+                                INSERT INTO topic_miss_queue (
+                                    topic_norm, raw_query, miss_count, first_requested_at, last_requested_at, status
+                                ) VALUES (?, ?, 1, ?, ?, 'queued')
+                                ON CONFLICT(topic_norm) DO UPDATE SET
+                                    miss_count = topic_miss_queue.miss_count + 1,
+                                    last_requested_at = excluded.last_requested_at
+                                """,
+                                [norm_miss[:80], topic.strip()[:120], now_q, now_q],
+                            )
+                        ]
+                    )
+                    queued = True
             return FetchResponse(
                 query=topic,
                 reader_id=reader_id,
@@ -753,6 +825,7 @@ class CatalogueService:
                 match_strategy=m_res.match_strategy,
                 ambiguous=m_res.ambiguous,
                 available_senses=m_res.available_senses,
+                queued_for_generation=queued,
                 facts=[],
                 server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             )
@@ -760,10 +833,10 @@ class CatalogueService:
         max_age = resolve_max_age(age, age_band)
         allowed_safety = {"strict"} if strictness == "strict" else {"strict", "standard"}
 
-        # Gather active candidates across matched topic_id(s)
+        # Gather active candidates across matched topic_id(s) via O(1) per-topic LRU cache
         pool: list[dict[str, Any]] = []
         for tid in m_res.matched_topic_ids:
-            pool.extend(snap.active_facts_by_topic.get(tid, ()))
+            pool.extend(self.get_active_facts_for_topic(tid))
 
         if not pool:
             return FetchResponse(

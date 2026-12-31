@@ -42,6 +42,7 @@ from src.catalogue import (
 )
 from src.config import PROJECT_ROOT, Settings
 from src.db import DatabaseBackend
+from src.matcher import normalize_alias_key, strip_conversational_query_filler
 from src.metrics import RuntimeMetrics
 from src.models import FactCandidateRecord, TopicRunResult
 from src.pipeline import FactPipeline
@@ -150,6 +151,8 @@ def create_app(
     )
 
     rate_lock = threading.Lock()
+    inflight_lock = threading.Lock()
+    inflight_topics: dict[str, dict[str, object]] = {}
     metrics = RuntimeMetrics()
     gen_timestamps: deque[float] = deque()
     per_key_hour_timestamps: dict[str, deque[float]] = {}
@@ -255,7 +258,7 @@ def create_app(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from None
 
-    @app.get("/audit/candidates")
+    @app.get("/audit/candidates", dependencies=[Depends(verify_generate_key)])
     def list_audits(
         topic_query: str | None = None,
         decision: str | None = None,
@@ -295,80 +298,125 @@ def create_app(
             metrics.record_generate("cached")
             return cached
 
-        # 2. Enforce strict per-key hourly/daily caps + global per-minute sliding window before calling Groq
-        with rate_lock:
-            now = time.monotonic()
-            q_hr = per_key_hour_timestamps.setdefault(key_bucket, deque())
-            while q_hr and (now - q_hr[0]) > 3600.0:
-                q_hr.popleft()
-            if len(q_hr) >= hourly_cap:
-                msg, retry_sec = _format_reset_detail(
-                    "Per-key hourly generation limit", hourly_cap, "hour", 3600.0, q_hr[0], now
-                )
-                metrics.record_generate("rate_limited")
-                raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+        # 2. Singleflight per-topic coalescing: concurrent /generate requests for the same topic
+        #    share one pipeline run and consume only ONE quota slot.
+        flight_key = normalize_alias_key(strip_conversational_query_filler(req.topic)) or req.topic.lower()
+        with inflight_lock:
+            existing_flight = inflight_topics.get(flight_key)
+            if existing_flight is None:
+                flight_state: dict[str, object] = {"event": threading.Event(), "result": None, "failed": False}
+                inflight_topics[flight_key] = flight_state
+                is_leader = True
+            else:
+                flight_state = existing_flight
+                is_leader = False
 
-            q_day = per_key_day_timestamps.setdefault(key_bucket, deque())
-            while q_day and (now - q_day[0]) > 86400.0:
-                q_day.popleft()
-            if len(q_day) >= daily_cap:
-                msg, retry_sec = _format_reset_detail(
-                    "Per-key daily generation limit", daily_cap, "day", 86400.0, q_day[0], now
-                )
-                metrics.record_generate("rate_limited")
-                raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
-
-            while gen_timestamps and (now - gen_timestamps[0]) > 60.0:
-                gen_timestamps.popleft()
-            if len(gen_timestamps) >= max_generates_per_minute:
-                msg, retry_sec = _format_reset_detail(
-                    "Generation sliding-window rate cap", max_generates_per_minute, "minute", 60.0, gen_timestamps[0], now
-                )
-                metrics.record_generate("rate_limited")
-                raise HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
-
-            q_hr.append(now)
-            q_day.append(now)
-            gen_timestamps.append(now)
-
-        try:
-            pipe = get_pipeline()
-            # Scope existing-fact embedding to matching topic(s) only (global exact duplicates are
-            # caught by facts.norm_hash UNIQUE), keeping /generate RAM O(1) inside 512 MB containers.
-            snap = catalogue._get_l1()
-            m_res = snap.matcher.match(req.topic)
-            topic_facts: list[str] = []
-            if m_res.matched_topic_ids and m_res.match_strategy in ("exact_alias", "stemmed_alias"):
-                for tid in m_res.matched_topic_ids:
-                    topic_facts.extend(f["fact_text"] for f in snap.active_facts_by_topic.get(tid, ()))
-            res = pipe.run_topic(
-                req.topic,
-                catalogue_existing_facts=topic_facts,
-                dedupe_scope="catalogue" if topic_facts else "batch_only",
-            )
-        except (RuntimeError, httpx.HTTPError):
-            # Upstream (Wikipedia / Groq / Turso) failed: refund this caller's quota slot and return a
-            # clean 503. Internal error text is NOT echoed (it could contain URLs or request details).
-            with rate_lock:
-                for q in (per_key_hour_timestamps[key_bucket], per_key_day_timestamps[key_bucket], gen_timestamps):
-                    try:
-                        q.remove(now)
-                    except ValueError:
-                        pass
-            metrics.record_generate("failed")
+        if not is_leader:
+            ev: threading.Event = flight_state["event"]  # type: ignore[assignment]
+            ev.wait(timeout=150.0)
+            if flight_state.get("result") is not None:
+                metrics.record_generate("cached")
+                return flight_state["result"]  # type: ignore[return-value]
+            if flight_state.get("http_exc") is not None:
+                raise flight_state["http_exc"]  # type: ignore[misc]
             raise HTTPException(
                 status_code=503,
                 detail="Upstream data/LLM provider temporarily unavailable. Your quota was not consumed; retry shortly.",
                 headers={"Retry-After": "30"},
-            ) from None
+            )
 
-        if req.ingest:
-            for k in res.kept_facts:
-                catalogue.ingest_candidate(k)
-            for rej in res.rejected_candidates:
-                catalogue.ingest_candidate(rej)
-        metrics.record_generate("live")
-        return res
+        now = 0.0
+        try:
+            # Re-check durable cache in case another leader finished right before we took inflight_lock
+            cached_recheck = catalogue.get_cached_topic_run(req.topic)
+            if cached_recheck is not None:
+                flight_state["result"] = cached_recheck
+                metrics.record_generate("cached")
+                return cached_recheck
+
+            # 3. Enforce strict per-key hourly/daily caps + global per-minute sliding window before calling Groq
+            with rate_lock:
+                now = time.monotonic()
+                q_hr = per_key_hour_timestamps.setdefault(key_bucket, deque())
+                while q_hr and (now - q_hr[0]) > 3600.0:
+                    q_hr.popleft()
+                if len(q_hr) >= hourly_cap:
+                    msg, retry_sec = _format_reset_detail(
+                        "Per-key hourly generation limit", hourly_cap, "hour", 3600.0, q_hr[0], now
+                    )
+                    metrics.record_generate("rate_limited")
+                    exc_429 = HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+                    flight_state["http_exc"] = exc_429
+                    raise exc_429
+
+                q_day = per_key_day_timestamps.setdefault(key_bucket, deque())
+                while q_day and (now - q_day[0]) > 86400.0:
+                    q_day.popleft()
+                if len(q_day) >= daily_cap:
+                    msg, retry_sec = _format_reset_detail(
+                        "Per-key daily generation limit", daily_cap, "day", 86400.0, q_day[0], now
+                    )
+                    metrics.record_generate("rate_limited")
+                    exc_429 = HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+                    flight_state["http_exc"] = exc_429
+                    raise exc_429
+
+                while gen_timestamps and (now - gen_timestamps[0]) > 60.0:
+                    gen_timestamps.popleft()
+                if len(gen_timestamps) >= max_generates_per_minute:
+                    msg, retry_sec = _format_reset_detail(
+                        "Generation sliding-window rate cap", max_generates_per_minute, "minute", 60.0, gen_timestamps[0], now
+                    )
+                    metrics.record_generate("rate_limited")
+                    exc_429 = HTTPException(status_code=429, detail=msg, headers={"Retry-After": str(retry_sec)})
+                    flight_state["http_exc"] = exc_429
+                    raise exc_429
+
+                q_hr.append(now)
+                q_day.append(now)
+                gen_timestamps.append(now)
+
+            try:
+                pipe = get_pipeline()
+                snap = catalogue._get_l1()
+                m_res = snap.matcher.match(req.topic)
+                topic_facts: list[str] = []
+                if m_res.matched_topic_ids and m_res.match_strategy in ("exact_alias", "stemmed_alias"):
+                    for tid in m_res.matched_topic_ids:
+                        topic_facts.extend(f["fact_text"] for f in catalogue.get_active_facts_for_topic(tid))
+                res = pipe.run_topic(
+                    req.topic,
+                    catalogue_existing_facts=topic_facts,
+                    dedupe_scope="catalogue" if topic_facts else "batch_only",
+                )
+            except (RuntimeError, httpx.HTTPError, OSError):
+                with rate_lock:
+                    for q in (per_key_hour_timestamps[key_bucket], per_key_day_timestamps[key_bucket], gen_timestamps):
+                        try:
+                            q.remove(now)
+                        except ValueError:
+                            pass
+                metrics.record_generate("failed")
+                flight_state["failed"] = True
+                raise HTTPException(
+                    status_code=503,
+                    detail="Upstream data/LLM provider temporarily unavailable. Your quota was not consumed; retry shortly.",
+                    headers={"Retry-After": "30"},
+                ) from None
+
+            if req.ingest:
+                for k in res.kept_facts:
+                    catalogue.ingest_candidate(k)
+                for rej in res.rejected_candidates:
+                    catalogue.ingest_candidate(rej)
+            flight_state["result"] = res
+            metrics.record_generate("live")
+            return res
+        finally:
+            with inflight_lock:
+                inflight_topics.pop(flight_key, None)
+            leader_ev: threading.Event = flight_state["event"]  # type: ignore[assignment]
+            leader_ev.set()
 
     return app
 

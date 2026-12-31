@@ -61,11 +61,14 @@ def evaluate_precision_and_recall_via_judge(
 
     kept_recs = [r for r in records if r.decision == "kept"]
     rej_recs = [r for r in records if r.decision == "rejected"]
-    # Separate candidates rejected ONLY for 'new' (near-duplicates of an already-kept fact)
-    # from candidates rejected on content quality checks (true, safe, fun, fits_the_age, clear, neutral)
+    # Separate candidates rejected ONLY for 'new' / topic-cap overflow or thin-stub sentinel rows
+    # from real candidate sentences rejected on content quality checks
     rej_content_recs = [
         r for r in rej_recs
-        if not (
+        if r.verifier_model != "thin_stub_no_candidates"
+        and not r.fact_text.startswith("[No candidate generated")
+        and not any(reason.startswith("over_topic_cap:") for reason in r.rejection_reasons)
+        and not (
             r.checks.true.passed
             and r.checks.safe.passed
             and r.checks.fun.passed

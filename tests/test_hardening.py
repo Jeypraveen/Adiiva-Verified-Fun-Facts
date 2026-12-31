@@ -987,3 +987,255 @@ def test_narrow_freeze_bare_subject_plural_verb_same_snippet_number_dedupe_and_r
         "Ganesha is believed to remove both material and spiritual obstacles.",
     ):
         assert check_neutral_rules(attributed_claim, "religious_or_belief").passed is True
+
+
+def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
+    """Verify every failure mode from the external panel review repro.py script."""
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    from src.catalogue import CatalogueService
+    from src.checks import (
+         check_fits_age_rules,
+         check_neutral_rules,
+         check_safe_rules,
+         check_true_citation_rules,
+         extract_normalized_numbers,
+    )
+    from src.matcher import TopicMatcher
+    from src.models import CallCostRecord, ResolvedTopicSense, TopicRunResult
+    from src.pipeline import FactPipeline
+
+    # 1. Numbers: shared-magnitude range ("46 to 70 million") + rounded ("over 10,600") + lexical grounding ("fly to the Moon")
+    assert extract_normalized_numbers("46 to 70 million km") == extract_normalized_numbers("46,000,000 to 70,000,000 km")
+    sn_oct = EvidenceSnippet(
+        snippet_id="S1",
+        quote="Octopuses have three hearts.",
+        source_url="https://en.wikipedia.org/wiki/Octopus",
+        source_title="Octopus",
+        revision_or_qid="1",
+    )
+    assert check_true_citation_rules(
+        fact_text="Octopuses can fly to the Moon.",
+        cited_ids=["S1"],
+        snippet_map={"S1": sn_oct},
+    ).passed is False
+
+    sn_volc = EvidenceSnippet(
+        snippet_id="S8",
+        quote="The Smithsonian database lists 10,652 confirmed eruptions from 1,214 volcanoes in the last 11,700 years.",
+        source_url="https://en.wikipedia.org/wiki/Volcano",
+        source_title="Volcano",
+        revision_or_qid="1",
+    )
+    assert check_true_citation_rules(
+        fact_text="The Smithsonian database lists over 10,600 confirmed eruptions from more than 1,200 volcanoes.",
+        cited_ids=["S8"],
+        snippet_map={"S8": sn_volc},
+    ).passed is True
+
+    # 2. Child safety, technical jargon, and religious "barriers" screens
+    assert check_safe_rules("Octopuses have only one gonad, either a testis or an ovary.").passed is False
+    assert check_fits_age_rules("The Moon's average radiation is 1.369 millisieverts per day.", ["Moon"]).passed is False
+    assert check_fits_age_rules("The Moon's shape is a slightly scalene ellipsoid.", ["Moon"]).passed is False
+    assert check_neutral_rules("Ganesha removes barriers for merchants and writers.", "religious_or_belief").passed is False
+
+    # 3. drop10 + thin-stub sentinel + doubled sense label fix
+    clauses = [
+        "apple orchards", "river valleys", "cloud forests", "stone bridges",
+        "tiger reserves", "piano halls", "rocket pads", "candle shops",
+        "garden paths", "pencil factories", "island harbours", "violin studios",
+    ]
+    sn_w = EvidenceSnippet(
+        snippet_id="S1",
+        quote="[Lead] Widgets operate across " + ", ".join(clauses) + ".",
+        source_url="https://en.wikipedia.org/wiki/Widget",
+        source_title="Widget",
+        revision_or_qid="1",
+    )
+    s_w = ResolvedTopicSense(
+        raw_query="widget",
+        canonical_title="Widget (device)",
+        sense_label="device",
+        entity_kind="general",
+        is_ambiguous_sense=False,
+        snippets=[sn_w] + [sn_w.model_copy(update={"snippet_id": f"S{i}"}) for i in range(2, 7)],
+    )
+
+    class TwoSenseRetriever:
+        def resolve_topic(self, t: str) -> list[ResolvedTopicSense]:
+            if t == "thin_stub":
+                return [
+                    ResolvedTopicSense(
+                        raw_query="thin_stub",
+                        canonical_title="Thin stub",
+                        entity_kind="thin",
+                        snippets=[sn_w],
+                    )
+                ]
+            return [s_w, s_w]
+
+    class StubLLM:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def complete_json(self, *, stage: str, model: str, ledger: list[CallCostRecord], **_: object) -> dict:
+            ledger.append(
+                CallCostRecord(
+                    stage=stage,  # type: ignore[arg-type]
+                    provider="groq",
+                    model=model,
+                    prompt_tokens=200,
+                    completion_tokens=100,
+                    total_tokens=300,
+                    paid_cost_usd=0.0001,
+                    succeeded=True,
+                )
+            )
+            if stage == "generate":
+                self.n += 1
+                if self.n == 3:
+                    return {"candidates": []}
+                batch_items = clauses[:6] if self.n == 1 else clauses[6:]
+                return {"candidates": [{"fact_text": f"Widgets operate across {item}.", "citations": ["S1"]} for item in batch_items]}
+            return {
+                "verdicts": [
+                    {"index": i, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4}
+                    for i in range(7)
+                ]
+            }
+
+    llm_stub = StubLLM()
+    pipe = FactPipeline(
+        settings=Settings(cache_dir=tmp_path),
+        llm_client=llm_stub,  # type: ignore[arg-type]
+        retriever=TwoSenseRetriever(),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    r_drop = pipe.run_topic("widget")
+    assert len(r_drop.kept_facts) == 10
+    assert len(r_drop.rejected_candidates) == 2
+    assert all("over_topic_cap:" in r.rejection_reasons[0] for r in r_drop.rejected_candidates)
+    # Sense label already in canonical_title must NOT double to "Widget (device) (device)"
+    assert r_drop.resolved_senses[0] == "Widget (device)"
+    # Short simple min_age=7 calibrated down to 6 so age=6 readers get facts
+    assert all(f.min_age == 6 for f in r_drop.kept_facts)
+
+    r_thin = pipe.run_topic("thin_stub")
+    assert len(r_thin.kept_facts) == 0
+    assert len(r_thin.rejected_candidates) == 1
+    assert r_thin.rejected_candidates[0].direct_cost_usd == r_thin.total_cost_usd
+
+    # 4. Recall paraphrase block, fabricated ingest rejection, singleflight /generate, conversational match, miss queue, and /audit/candidates 401
+    class SlowEmptyStubPipeline:
+        def __init__(self) -> None:
+            self.runs = 0
+
+        def run_topic(self, t: str, **_: object) -> TopicRunResult:
+            self.runs += 1
+            time.sleep(0.25)
+            return TopicRunResult(run_id="r", topic_query=t, is_ambiguous=False, resolved_senses=[])
+
+    db = LocalSQLiteBackend(tmp_path / "repro_api.db")
+    db.init_schema()
+    stub_pipe = SlowEmptyStubPipeline()
+    app = create_app(
+        settings=Settings(
+            admin_api_key="adm",
+            reviewer_api_key="rev",
+            reviewer_max_generates_per_hour=3,
+            sqlite_db_path=tmp_path / "repro_api.db",
+        ),
+        backend=db,
+        pipeline=stub_pipe,  # type: ignore[arg-type]
+        auto_seed=True,
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    adm_h = {"X-Admin-Key": "adm"}
+    rev_h = {"X-Reviewer-Key": "rev"}
+    try:
+        with TestClient(app) as client:
+            # Conversational queries hit; "moo" misses and queues into topic_miss_queue; unauthenticated /audit/candidates returns 401
+            r_moo = client.get("/fetch", params={"topic": "moo", "reader_id": "m0"}).json()
+            assert r_moo["hit"] is False and r_moo["queued_for_generation"] is True
+            assert client.get("/healthz").json()["queued_misses"] >= 1
+
+            r_messi_q = client.get("/fetch", params={"topic": "Messi facts", "reader_id": "m1"}).json()
+            assert r_messi_q["hit"] is True and r_messi_q["facts"][0]["topic_title"] == "Lionel Messi"
+
+            r_oct_q = client.get("/fetch", params={"topic": "facts about octopus", "reader_id": "m2"}).json()
+            assert r_oct_q["hit"] is True and r_oct_q["facts"][0]["topic_title"] == "Octopus"
+
+            assert client.get("/audit/candidates").status_code == 401
+            assert client.get("/audit/candidates", headers=rev_h).status_code == 200
+
+            # Recall blocks reworded paraphrase from re-entering
+            ax_cand = _candidate("axolotl", "Axolotls have three feathery gill stalks on each side of their head.")
+            r_ing = client.post("/catalogue/ingest", json=ax_cand.model_dump(), headers=adm_h)
+            assert r_ing.status_code == 200
+            ax_fid = r_ing.json()["fact_id"]
+            rec_payload = ax_cand.model_dump()
+            assert client.post(f"/facts/{ax_fid}/recall", json={"reason": "wrong"}, headers=adm_h).status_code == 200
+            r_reword = client.post(
+                "/catalogue/ingest",
+                json={**rec_payload, "fact_text": "Every axolotl has three feathery gill stalks on its head."},
+                headers=adm_h,
+            )
+            assert r_reword.status_code == 409
+
+            # Fabricated fact citing "Bananas are yellow." is rejected with 409
+            r_fab = client.post(
+                "/catalogue/ingest",
+                json={
+                    **rec_payload,
+                    "fact_text": "Octopuses have nine hearts that pump purple lemonade.",
+                    "evidence": [{**rec_payload["evidence"][0], "quote": "Bananas are yellow."}],
+                },
+                headers=adm_h,
+            )
+            assert r_fab.status_code == 409
+
+            # Singleflight /generate: 3 concurrent requests for "dolphin" run pipeline ONCE and leave quota for "shark"!
+            def _gen(t: str) -> int:
+                return client.post("/generate", json={"topic": t}, headers=rev_h).status_code
+
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                codes = list(ex.map(_gen, ["dolphin"] * 3))
+            assert codes == [200, 200, 200]
+            assert stub_pipe.runs == 1
+            assert _gen("shark") == 200
+            assert stub_pipe.runs == 2
+    finally:
+        db.close()
+
+    # 5. Per-topic LRU scale check + compact TopicMatcher memory check
+    scale_db = LocalSQLiteBackend(tmp_path / "scale_check.db")
+    scale_db.init_schema()
+    nt, nf = 500, 25000
+    scale_db.execute_batch(
+        [("INSERT INTO topics VALUES(?,?,NULL,'general',NULL,'x')", [f"t{i}", f"T{i}"]) for i in range(nt)]
+    )
+    scale_db.execute_batch(
+        [("INSERT INTO topic_aliases VALUES(?,?,'x')", [f"animal{i:06d}", f"t{i}"]) for i in range(nt)]
+    )
+    scale_db.execute_batch(
+        [
+            ("INSERT INTO facts VALUES(?,?,?,?,6,'strict',4,'active','[]','{}',0,0,'g','v','r','x')", [f"f{i}", f"t{i % nt}", f"Fact {i}", f"h{i}"])
+            for i in range(nf)
+        ]
+    )
+    cat_scale = CatalogueService(scale_db, use_embeddings_for_ingest_dedupe=False)
+    try:
+        t0 = time.perf_counter()
+        res_cold = cat_scale.fetch_facts(topic="animal000001", reader_id="r_scale")
+        cold_ms = (time.perf_counter() - t0) * 1000.0
+        assert res_cold.hit is True
+        assert cold_ms < 150.0
+        assert len(cat_scale._topic_facts_lru) == 1  # Loaded ONLY 1 topic, NOT all 500 topics / 25,000 facts!
+    finally:
+        scale_db.close()
+
+    # Compact matcher on 5,000 12-char aliases creates <= 15 delete keys/alias (never 79x 2-delete explosion)
+    big_aliases = {f"aliasword{i:04d}": [f"t{i}"] for i in range(5000)}
+    m_compact = TopicMatcher(big_aliases, {f"t{i}": None for i in range(5000)})
+    total_postings = sum(len(v) for v in m_compact.delete_index.values())
+    assert total_postings <= 5000 * 15

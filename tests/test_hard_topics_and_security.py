@@ -348,24 +348,6 @@ def test_verifier_truncation_batching_missing_retry_and_deterministic_order(tmp_
     # 2. Verify FactPipeline splits >7 survivors into smaller batches, retries ONLY missing indices,
     #    marks still-missing candidates with 'verifier_incomplete' (never silently dropped or kept),
     #    uses temperature=0.0, and produces identical output regardless of generator array order.
-    snippets = [
-        EvidenceSnippet(
-            snippet_id=f"S{i}",
-            source_url="https://en.wikipedia.org/wiki/Moon",
-            source_title="Moon",
-            revision_or_qid="enwiki_rev:901",
-            quote=f"The Moon fact evidence sentence {i} describes craters and lunar rocks.",
-        )
-        for i in range(1, 10)
-    ]
-    moon_sense = ResolvedTopicSense(
-        raw_query="the moon",
-        canonical_title="Moon",
-        wikidata_qid="Q405",
-        entity_kind="general",
-        aliases=["moon", "the moon"],
-        snippets=snippets,
-    )
     raw_candidates = [
         {"fact_text": "The Moon has giant craters carved by ancient space rocks.", "citations": ["S1"]},
         {"fact_text": "The Moon always shows the same rocky face toward Earth.", "citations": ["S2"]},
@@ -377,6 +359,28 @@ def test_verifier_truncation_batching_missing_retry_and_deterministic_order(tmp_
         {"fact_text": "The Moon has weaker gravity than Earth so astronauts bounce high.", "citations": ["S8"]},
         {"fact_text": "The Moon experiences freezing nights and scorching sunny days.", "citations": ["S9"]},
     ]
+    snippets = [
+        EvidenceSnippet(
+            snippet_id=f"S{i}",
+            source_url="https://en.wikipedia.org/wiki/Moon",
+            source_title="Moon",
+            revision_or_qid="enwiki_rev:901",
+            quote=(
+                "[Surface] Large lunar craters were carved by impacts from space boulders."
+                if i == 1
+                else f"[Surface] {raw_candidates[i - 1]['fact_text']}"
+            ),
+        )
+        for i in range(1, 10)
+    ]
+    moon_sense = ResolvedTopicSense(
+        raw_query="the moon",
+        canonical_title="Moon",
+        wikidata_qid="Q405",
+        entity_kind="general",
+        aliases=["moon", "the moon"],
+        snippets=snippets,
+    )
 
     class TruncatingBatchMockLLM:
         def __init__(self, gen_cands: list[dict[str, Any]]) -> None:
