@@ -1135,12 +1135,21 @@ class CatalogueService:
         Idempotent and additive: `INSERT OR IGNORE` against `PRIMARY KEY (alias_norm, topic_id)`
         means re-running changes nothing, and an alias is never removed - deletions stay a
         deliberate manual act rather than a side effect of editing a file.
+
+        `alias_rows_attempted` counts statements SENT, not rows created: `INSERT OR IGNORE` gives
+        no cheap way to distinguish a new row from an existing one, and on a warm catalogue almost
+        every attempt is a no-op. Do not read it as "aliases added".
+
+        Rows are stamped `alias_source='alias_file'` rather than `'wikidata_alias'`, because
+        `samples/wikidata_aliases.json` now also holds hand-added everyday names ("bull", "heifer")
+        that no Wikidata query returned. Labelling those as Wikidata-sourced would misstate their
+        provenance in the audit trail.
         """
         if not aliases_json_path.exists():
-            return {"alias_rows_written": 0, "topics_matched": 0}
+            return {"alias_rows_attempted": 0, "topics_matched": 0}
         qid_aliases: dict[str, list[str]] = json.loads(aliases_json_path.read_text(encoding="utf-8"))
         if not qid_aliases:
-            return {"alias_rows_written": 0, "topics_matched": 0}
+            return {"alias_rows_attempted": 0, "topics_matched": 0}
 
         rows = self.db.query_all("SELECT topic_id, wikidata_qid FROM topics WHERE wikidata_qid IS NOT NULL")
         by_qid: dict[str, list[str]] = {}
@@ -1158,13 +1167,13 @@ class CatalogueService:
                         stmts.append(
                             (
                                 "INSERT OR IGNORE INTO topic_aliases (alias_norm, topic_id, alias_source) VALUES (?, ?, ?)",
-                                [norm_a, topic_id, "wikidata_alias"],
+                                [norm_a, topic_id, "alias_file"],
                             )
                         )
         if stmts:
             self.db.execute_batch(stmts)
             self.invalidate_cache()
-        return {"alias_rows_written": len(stmts), "topics_matched": len(matched_topics)}
+        return {"alias_rows_attempted": len(stmts), "topics_matched": len(matched_topics)}
 
     def seed_from_jsonl(
         self,
