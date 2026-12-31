@@ -47,6 +47,10 @@ from src.evidence import CROSS_MYTH_PLANET_ALIASES
 from src.matcher import TopicMatcher, normalize_alias_key
 from src.models import EvidenceSnippet, FactCandidateRecord, SevenChecks, TopicRunResult
 
+# Max fact_ids per scoped `reader_seen` lookup. Keeps the bound parameter count far below
+# SQLite's default SQLITE_MAX_VARIABLE_NUMBER (999) even for very fact-rich topics.
+_SEEN_LOOKUP_CHUNK = 400
+
 AgeBand = Literal["6-8", "9-12", "6-12"]
 Strictness = Literal["strict", "standard"]
 
@@ -1026,12 +1030,24 @@ class CatalogueService:
                 server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             )
 
-        # Read durable reader_seen from DB and claim unseen facts atomically with refill on lost races
-        seen_rows = self.db.query_all(
-            "SELECT fact_id FROM reader_seen WHERE reader_id = ?",
-            [reader_id],
-        )
-        seen_ids = {r["fact_id"] for r in seen_rows}
+        # Read durable reader_seen from DB and claim unseen facts atomically with refill on lost races.
+        #
+        # Scoped to THIS request's candidate fact_ids rather than the reader's whole history:
+        # an unscoped `WHERE reader_id = ?` is O(lifetime history) on every fetch, so a reader who
+        # has seen 10,000 facts would pay a 10,000-row read to serve 5. Because `reader_seen` is keyed
+        # PRIMARY KEY (reader_id, fact_id), each scoped lookup is an index seek and the cost becomes
+        # O(candidates for this topic) - bounded and independent of how long the reader has used the
+        # service. Chunked so the parameter count stays well inside SQLite's variable limit.
+        candidate_ids = [str(f["fact_id"]) for f in filtered]
+        seen_ids: set[str] = set()
+        for start in range(0, len(candidate_ids), _SEEN_LOOKUP_CHUNK):
+            chunk = candidate_ids[start : start + _SEEN_LOOKUP_CHUNK]
+            placeholders = ", ".join("?" for _ in chunk)
+            seen_rows = self.db.query_all(
+                f"SELECT fact_id FROM reader_seen WHERE reader_id = ? AND fact_id IN ({placeholders})",
+                [reader_id, *chunk],
+            )
+            seen_ids.update(str(r["fact_id"]) for r in seen_rows)
         unseen = [f for f in filtered if f["fact_id"] not in seen_ids]
 
         if not unseen:
