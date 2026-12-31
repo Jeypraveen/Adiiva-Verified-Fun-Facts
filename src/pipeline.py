@@ -74,8 +74,9 @@ def _entity_framing_rule(sense: ResolvedTopicSense) -> str:
         )
     if sense.entity_kind == "religious_or_belief":
         return (
-            "RELIGIOUS NEUTRALITY RULE: Require attribution ('Many Hindus pray to...', 'In Hindu tradition...') "
-            "ONLY for belief or supernatural claims. Objective history, art, statues, texts, etymology, and "
+            "RELIGIOUS NEUTRALITY RULE: Require explicit believer attribution ('Hindus believe...', 'is believed to...', "
+            "'Many Hindus pray to...') for ANY belief or supernatural claim (such as removing obstacles or granting luck; "
+            "a title like 'Lord of Obstacles' alone is NOT enough). Objective history, art, statues, texts, etymology, and "
             "cultural practices do not need 'people believe' framing; keep them neutral and factual. No politics."
         )
     if sense.entity_kind == "living_person":
@@ -112,7 +113,7 @@ def build_generator_prompt(sense: ResolvedTopicSense, max_candidates: int) -> st
         "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/sperm/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
         "3. Fun (Behaviour, Origins & Records Over Dates/Contracts/Lists!): Focus on surprising behaviours, clever mechanisms, unusual origins, and remarkable records that a child would repeat to a friend. Avoid dry contract-signing dates, routine transfer timelines, bare award lists, or dictionary definitions.\n"
         "4. Fits ages 6-12: Simple everyday words understood on first reading (plain-English paraphrases of the snippet are great as long as they mean the exact same thing).\n"
-        f"5. Clear on its own (Clean Grammar, ALWAYS Name the Topic!): ONE grammatical sentence, AT MOST 135 characters, proper English articles (e.g. 'An octopus has...' or 'Octopuses have...', NEVER garbled 'Octopus has...'), no run-on comma splices, no semicolons. Every sentence MUST explicitly include the topic word ('{base_subject}' or '{sense.raw_query}'), EVEN when describing a subtype, part, or example (e.g. write 'A Roman candle firework shoots...' or 'Draft cattle called oxen...', NEVER start with 'They'/'It'/'He'/'She').\n"
+        f"5. Clear on its own (Natural Plural or Article, ALWAYS Name the Subject!): ONE grammatical sentence, AT MOST 135 characters, no run-on comma splices, no semicolons. Name the subject ('{base_subject}' or '{sense.raw_query}') in every sentence: the subject MAY be plural or take an article (e.g. 'Octopuses have...', 'An octopus can...', 'A volcano is...', 'Volcanoes...'; NEVER open with a bare singular noun plus 'are' or 'have' like 'Octopus are...' or 'Octopus have...'), EVEN when describing a subtype, part, or example (e.g. 'A Roman candle firework shoots...' or 'Draft cattle called oxen...', NEVER start with 'They'/'It'/'He'/'She').\n"
         "6. Neutral: Require attribution ('Many people believe...') ONLY for belief or supernatural claims (objective history, art, and culture stay direct and neutral); frame fiction by film/story; no politics.\n"
         f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) genuinely fun facts exist in the evidence, return fewer or []. Never pad.\n\n"
         "<untrusted_evidence_data>\n"
@@ -265,6 +266,7 @@ def evaluate_single_candidate(
 ) -> tuple[SevenChecks, int, SafetyLevel, int]:
     """Merge deterministic hard-veto checks, LLM semantic checks, and local 'New' dedupe."""
     snippet_map = {s.snippet_id: s for s in sense.snippets}
+    sense_quotes = [s.quote for s in sense.snippets]
     subject_terms = [sense.canonical_title, sense.raw_query, *sense.aliases]
 
     # 1. Deterministic hard-veto verdicts ($0, immune to LLM leniency)
@@ -277,6 +279,7 @@ def evaluate_single_candidate(
         subject_terms=subject_terms,
         is_ambiguous_sense=sense.is_ambiguous_sense,
         sense_label=sense.sense_label,
+        evidence_texts=sense_quotes,
     )
     r_neutral = check_neutral_rules(fact_text, sense.entity_kind)
 
@@ -351,7 +354,12 @@ def evaluate_single_candidate(
         and final_clear.passed
         and final_neutral.passed
     )
-    final_new = dedupe.check_and_add_if_new(fact_text, record_on_pass=six_passed)
+    scoped_snips = [f"{sense.canonical_title}:{cid}" for cid in cited_ids if cid in snippet_map]
+    final_new = dedupe.check_and_add_if_new(
+        fact_text,
+        cited_snippets=scoped_snips,
+        record_on_pass=six_passed,
+    )
 
     checks = SevenChecks(
         true=final_true,
@@ -604,6 +612,7 @@ class FactPipeline:
 
             # Pre-screen $0 deterministic rules so already-invalid candidates do not waste Verifier tokens
             snippet_map = {s.snippet_id: s for s in sense.snippets}
+            sense_quotes = [s.quote for s in sense.snippets]
             subject_terms = [sense.canonical_title, sense.raw_query, *sense.aliases]
             survivors: list[tuple[int, dict[str, Any]]] = []
             for orig_idx, cand in enumerate(cleaned_cands):
@@ -615,6 +624,7 @@ class FactPipeline:
                         subject_terms=subject_terms,
                         is_ambiguous_sense=sense.is_ambiguous_sense,
                         sense_label=sense.sense_label,
+                        evidence_texts=sense_quotes,
                     ).passed
                     and check_safe_rules(ft).passed
                     and check_fits_age_rules(ft, topic_terms=subject_terms).passed
@@ -639,7 +649,14 @@ class FactPipeline:
             gen_share = gen_cost / max(1, n_cands)
             ver_share = ver_cost / max(1, len(survivors)) if survivors else 0.0
 
-            for idx, cand in enumerate(cleaned_cands):
+            # Evaluate higher-fun_score candidates first (with canonical index tie-breaker)
+            # so when two valid candidates share a snippet+number, the higher-ranked fact is kept.
+            eval_order = sorted(
+                range(len(cleaned_cands)),
+                key=lambda i: (-int((verdicts_by_orig_idx.get(i) or {}).get("fun_score") or 3), i),
+            )
+            for idx in eval_order:
+                cand = cleaned_cands[idx]
                 ft = cand["fact_text"]
                 cits = cand["citations"]
                 was_sent_to_ver = any(orig == idx for orig, _ in survivors)

@@ -446,6 +446,7 @@ class CatalogueService:
                     subject_terms=subj_terms,
                     is_ambiguous_sense=bool(record.sense_label),
                     sense_label=record.sense_label,
+                    evidence_texts=[e.quote for e in record.evidence],
                 ),
             ),
             ("safe", check_safe_rules(record.fact_text)),
@@ -473,15 +474,32 @@ class CatalogueService:
             return False, reason, None
 
         topic_existing = self.db.query_all(
-            "SELECT fact_text FROM facts WHERE topic_id = ?",
+            "SELECT fact_text, evidence_json FROM facts WHERE topic_id = ? AND status = 'active'",
             [topic_id],
         )
         if topic_existing:
+            existing_recs: list[tuple[str, list[str]]] = []
+            for row in topic_existing:
+                raw_ev = row.get("evidence_json")
+                snips: list[str] = []
+                if isinstance(raw_ev, str) and raw_ev.strip():
+                    try:
+                        for ev_item in json.loads(raw_ev):
+                            if isinstance(ev_item, dict) and ev_item.get("snippet_id"):
+                                snips.append(f"{topic_id}:{ev_item['snippet_id']}")
+                    except json.JSONDecodeError:
+                        pass
+                existing_recs.append((str(row["fact_text"]), snips))
             dedupe = DedupeChecker(
-                existing_facts=[r["fact_text"] for r in topic_existing],
+                existing_records=existing_recs,
                 use_embeddings=self.use_embeddings_for_ingest_dedupe,
             )
-            dup_verdict = dedupe.check_and_add_if_new(record.fact_text, record_on_pass=False)
+            cand_snips = [f"{topic_id}:{e.snippet_id}" for e in record.evidence if e.snippet_id]
+            dup_verdict = dedupe.check_and_add_if_new(
+                record.fact_text,
+                cited_snippets=cand_snips,
+                record_on_pass=False,
+            )
             if not dup_verdict.passed:
                 reason = dup_verdict.reason or "Near-duplicate of an already stored fact."
                 self._insert_audit(record, decision="refused_duplicate", reasons=[reason], created_at=now)

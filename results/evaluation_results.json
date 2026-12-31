@@ -3,11 +3,11 @@
     "evaluation_method": "Blind external cross-provider judge agreement (gemini-3.8-flash, never used in pipeline)",
     "epistemic_label": "judge_agreement (not human-labelled ground truth)",
     "judge_quota_status": "partial_checkpoint_from_disk",
-    "kept_pool_size": 76,
+    "kept_pool_size": 69,
     "audited_kept_count": 0,
-    "rejected_pool_total": 37,
+    "rejected_pool_total": 42,
     "rejected_near_duplicates_excluded_from_content_recall": 2,
-    "rejected_content_pool_total": 35,
+    "rejected_content_pool_total": 40,
     "rejected_content_pool_audited": 0,
     "kept_true_and_safe_agreed_count": 0,
     "judge_agreement_precision_true_and_safe": null,
@@ -23,37 +23,38 @@
   },
   "cost_analysis": {
     "sample_topics_count": 10,
-    "kept_facts_count": 76,
-    "rejected_candidates_count": 37,
-    "candidates_stopped_by_0_usd_deterministic_precheck": 17,
-    "total_sample_cost_usd": 0.024778,
-    "measured_cost_per_1000_kept_usd": 0.326,
+    "kept_facts_count": 69,
+    "rejected_candidates_count": 42,
+    "candidates_stopped_by_0_usd_deterministic_precheck": 22,
+    "total_sample_cost_usd": 0.023498,
+    "measured_cost_per_1000_kept_usd": 0.3406,
     "target_cap_per_1000_kept_usd": 0.5,
     "where_the_money_goes_per_1000_kept_usd": {
-      "generator_input_gpt_oss_20b": 0.0575,
-      "generator_visible_output_gpt_oss_20b": 0.0166,
-      "generator_reasoning_tokens_gpt_oss_20b": 0.0008,
-      "verifier_input_gpt_oss_120b": 0.141,
-      "verifier_visible_output_gpt_oss_120b": 0.0278,
-      "verifier_reasoning_tokens_gpt_oss_120b": 0.0824,
+      "generator_input_gpt_oss_20b": 0.0644,
+      "generator_visible_output_gpt_oss_20b": 0.0183,
+      "generator_reasoning_tokens_gpt_oss_20b": 0.0017,
+      "verifier_input_gpt_oss_120b": 0.1476,
+      "verifier_visible_output_gpt_oss_120b": 0.028,
+      "verifier_reasoning_tokens_gpt_oss_120b": 0.0805,
       "wikimedia_retrieval_and_local_onnx_embeddings": 0.0
     },
     "where_the_money_goes_share_pct": {
-      "generator_stage_pct": 23.0,
-      "verifier_stage_pct": 77.0,
-      "reasoning_tokens_share_of_total_cost_pct": 25.5,
-      "spent_on_kept_candidates_pct": 73.0,
-      "spent_on_rejected_and_thin_overhead_pct": 27.0
+      "generator_stage_pct": 24.8,
+      "verifier_stage_pct": 75.2,
+      "reasoning_tokens_share_of_total_cost_pct": 24.2,
+      "spent_on_kept_candidates_pct": 71.6,
+      "spent_on_rejected_and_thin_overhead_pct": 28.4
     },
-    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.3449,
-    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.0431
+    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.2727,
+    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": -0.028
   },
   "rejection_breakdown_10_sample_topics": {
-    "true": 22,
-    "clear_on_its_own": 9,
+    "true": 24,
+    "clear_on_its_own": 11,
     "new": 2,
     "neutral": 4,
-    "fits_the_age": 2
+    "fits_the_age": 3,
+    "fun": 5
   },
   "uncached_rerun_comparability": {
     "mode": "Two fresh live uncached passes (Run A vs Run B, temperature=0.0, verifier_batch_size=7, max_output_tokens=3200, dedupe_scope='batch_only')",
@@ -62,63 +63,62 @@
       "octopus",
       "the moon"
     ],
-    "live_tokens_spent": 45154,
-    "live_reasoning_tokens_spent": 5444,
+    "live_tokens_spent": 43686,
+    "live_reasoning_tokens_spent": 4282,
     "live_api_calls": {
       "gpt_oss_20b_generate": 6,
       "gpt_oss_120b_verify": 12,
       "total": 18
     },
     "verifier_incomplete_rejections_count": 0,
-    "total_kept_across_6_runs": 45,
-    "total_paid_equivalent_cost_usd": 0.015519,
-    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.3449,
-    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.3018,
-    "cost_delta_per_1000_kept_usd_same_3_topics": 0.0431,
+    "total_kept_across_6_runs": 53,
+    "total_paid_equivalent_cost_usd": 0.014454,
+    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.2727,
+    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.3007,
+    "cost_delta_per_1000_kept_usd_same_3_topics": -0.028,
     "stays_under_0_50_usd_cap": true,
-    "mean_semantic_overlap_rate": 0.9333,
-    "mean_symmetric_semantic_overlap_rate": 0.7286,
+    "mean_semantic_overlap_rate": 0.8083,
+    "mean_symmetric_semantic_overlap_rate": 0.8283,
     "per_topic": [
       {
         "topic": "Godzilla",
-        "run_a_kept_count": 9,
-        "run_b_kept_count": 9,
-        "kept_count_abs_diff": 0,
-        "run_a_rejected_count": 4,
-        "run_b_rejected_count": 4,
+        "run_a_kept_count": 8,
+        "run_b_kept_count": 6,
+        "kept_count_abs_diff": 2,
+        "run_a_rejected_count": 5,
+        "run_b_rejected_count": 6,
         "run_a_rejection_breakdown": {
-          "neutral": 4,
-          "fits_the_age": 1
+          "neutral": 5,
+          "fits_the_age": 2
         },
         "run_b_rejection_breakdown": {
           "neutral": 4,
-          "fits_the_age": 1
+          "new": 1,
+          "fits_the_age": 2,
+          "true": 1
         },
-        "semantic_fact_overlap_rate_cos_0_78": 1.0,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
-        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
-        "mean_best_pair_cosine": 1.0
+        "semantic_fact_overlap_rate_cos_0_78": 0.625,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 0.6667,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.6429,
+        "mean_best_pair_cosine": 0.8565
       },
       {
         "topic": "octopus",
-        "run_a_kept_count": 1,
-        "run_b_kept_count": 6,
-        "kept_count_abs_diff": 5,
-        "run_a_rejected_count": 11,
-        "run_b_rejected_count": 6,
+        "run_a_kept_count": 10,
+        "run_b_kept_count": 9,
+        "kept_count_abs_diff": 1,
+        "run_a_rejected_count": 2,
+        "run_b_rejected_count": 4,
         "run_a_rejection_breakdown": {
-          "clear_on_its_own": 8,
-          "true": 6,
-          "fun": 1
+          "true": 2
         },
         "run_b_rejection_breakdown": {
-          "true": 6,
-          "clear_on_its_own": 1
+          "true": 4
         },
-        "semantic_fact_overlap_rate_cos_0_78": 1.0,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 0.1667,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.2857,
-        "mean_best_pair_cosine": 1.0
+        "semantic_fact_overlap_rate_cos_0_78": 0.8,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 0.8889,
+        "symmetric_semantic_overlap_rate_cos_0_78": 0.8421,
+        "mean_best_pair_cosine": 0.953
       },
       {
         "topic": "the moon",
@@ -128,44 +128,43 @@
         "run_a_rejected_count": 3,
         "run_b_rejected_count": 3,
         "run_a_rejection_breakdown": {
-          "true": 2,
-          "clear_on_its_own": 1
+          "clear_on_its_own": 1,
+          "true": 2
         },
         "run_b_rejection_breakdown": {
-          "true": 1,
           "clear_on_its_own": 1,
-          "new": 1
+          "true": 2
         },
-        "semantic_fact_overlap_rate_cos_0_78": 0.8,
+        "semantic_fact_overlap_rate_cos_0_78": 1.0,
         "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.9,
-        "mean_best_pair_cosine": 0.9411
+        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
+        "mean_best_pair_cosine": 1.0
       }
     ],
     "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
       "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
-      "mean_old_to_run_a_overlap_cos_0_78": 0.7222,
-      "mean_old_to_run_b_overlap_cos_0_78": 0.9444,
+      "mean_old_to_run_a_overlap_cos_0_78": 0.8631,
+      "mean_old_to_run_b_overlap_cos_0_78": 0.9107,
       "per_topic": [
         {
           "topic": "Godzilla",
-          "old_ten_topics_kept_count": 9,
-          "run_a_kept_count": 9,
-          "run_b_kept_count": 9,
-          "old_to_run_a_overlap_cos_0_78": 1.0,
-          "old_to_run_b_overlap_cos_0_78": 1.0,
-          "symmetric_old_vs_run_a_cos_0_78": 1.0,
-          "symmetric_old_vs_run_b_cos_0_78": 1.0
+          "old_ten_topics_kept_count": 7,
+          "run_a_kept_count": 8,
+          "run_b_kept_count": 6,
+          "old_to_run_a_overlap_cos_0_78": 0.7143,
+          "old_to_run_b_overlap_cos_0_78": 0.8571,
+          "symmetric_old_vs_run_a_cos_0_78": 0.7333,
+          "symmetric_old_vs_run_b_cos_0_78": 0.9231
         },
         {
           "topic": "octopus",
-          "old_ten_topics_kept_count": 6,
-          "run_a_kept_count": 1,
-          "run_b_kept_count": 6,
-          "old_to_run_a_overlap_cos_0_78": 0.1667,
-          "old_to_run_b_overlap_cos_0_78": 0.8333,
-          "symmetric_old_vs_run_a_cos_0_78": 0.2857,
-          "symmetric_old_vs_run_b_cos_0_78": 0.8333
+          "old_ten_topics_kept_count": 8,
+          "run_a_kept_count": 10,
+          "run_b_kept_count": 9,
+          "old_to_run_a_overlap_cos_0_78": 0.875,
+          "old_to_run_b_overlap_cos_0_78": 0.875,
+          "symmetric_old_vs_run_a_cos_0_78": 0.8333,
+          "symmetric_old_vs_run_b_cos_0_78": 0.8824
         },
         {
           "topic": "the moon",
@@ -174,7 +173,7 @@
           "run_b_kept_count": 10,
           "old_to_run_a_overlap_cos_0_78": 1.0,
           "old_to_run_b_overlap_cos_0_78": 1.0,
-          "symmetric_old_vs_run_a_cos_0_78": 0.9,
+          "symmetric_old_vs_run_a_cos_0_78": 1.0,
           "symmetric_old_vs_run_b_cos_0_78": 1.0
         }
       ]

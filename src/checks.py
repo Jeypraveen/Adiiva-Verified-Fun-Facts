@@ -97,25 +97,27 @@ POLITICAL_PARTISAN_RE = re.compile(
 )
 
 RELIGIOUS_SUPERNATURAL_CLAIM_RE = re.compile(
-    r"\b(removes?\s+obstacles?|is\s+(?:the\s+)?remover\s+of\s+obstacles?|"
-    r"brings?\s+(?:good\s+)?(?:luck|fortune|prosperity|wisdom|success|wealth|peace|blessings?)|"
-    r"grants?\s+(?:wishes?|boons?|wisdom|success|prosperity|health)|"
-    r"blesses\b|answers?\s+prayers?|performs?\s+miracles?|"
-    r"guides?\s+souls?(?:\s+to\s+the\s+underworld)?|"
-    r"created\s+the\s+(?:world|universe|earth|cosmos)|"
-    r"protects?\s+(?:travel+ers?|believers?|merchants?|homes?|souls?)|"
-    r"heals?\s+(?:the\s+sick|illness|diseases?))\b",
+    r"(\b(?:removes?|removing|remover\s+of)\b[^.!?]{0,65}\bobstacles?\b|"
+    r"\bbrings?\b[^.!?]{0,45}\b(?:luck|fortune|prosperity|wisdom|success|wealth|peace|blessings?)\b|"
+    r"\bgrants?\b[^.!?]{0,45}\b(?:wishes?|boons?|wisdom|success|prosperity|health)\b|"
+    r"\bguides?\b[^.!?]{0,45}\bsouls?\b|"
+    r"\bprotects?\b[^.!?]{0,45}\b(?:travel+ers?|believers?|merchants?|homes?|souls?)\b|"
+    r"\bheals?\b[^.!?]{0,45}\b(?:the\s+sick|sick|illness|diseases?)\b|"
+    r"\b(?:blesses|answers?\s+prayers?|performs?\s+miracles?|created\s+the\s+(?:world|universe|earth|cosmos))\b)",
     re.IGNORECASE,
 )
 
 RELIGIOUS_BELIEF_ATTRIBUTION_RE = re.compile(
-    r"\b(believe|believed|belief|pray|prayers?|worship|worshipped|revere|revered|honou?red|"
-    r"regarded\s+as|known\s+as|viewed\s+as|considered|called|according\s+to|"
-    r"tradition|myth|mythology|folklore|stories|story|"
-    r"hindus?|christians?|muslims?|buddhists?|jains?|jews?|sikhs?|romans?|greeks?|"
+    r"\b(believed?|beliefs?|pray|prayers?|worship(?:ped|s|pers?)?|revered?|honou?red\s+as|"
+    r"regarded\s+as|viewed\s+as|considered\s+by|according\s+to|"
+    r"traditions?|myth(?:s|ology)?|folklore|"
+    r"hindus?|hinduism|christians?|christianity|muslims?|islam|buddhists?|buddhism|"
+    r"jains?|jainism|jews?|judaism|sikhs?|sikhism|roman\s+mythology|romans?\s+believed|greek\s+mythology|"
     r"followers|devotees)\b",
     re.IGNORECASE,
 )
+
+PLURALIA_TANTUM = frozenset({"cattle", "people", "police", "clothes"})
 
 TRAILING_CLOSERS_RE = re.compile(r"[\"'”’)\]]+$")
 
@@ -227,8 +229,9 @@ def check_clear_on_its_own_rules(
     subject_terms: Iterable[str],
     is_ambiguous_sense: bool = False,
     sense_label: str | None = None,
+    evidence_texts: Iterable[str] = (),
 ) -> CheckVerdict:
-    """Enforce <=140 chars, 1 sentence, explicit subject, no bare pronouns, and sense qualifier."""
+    """Enforce <=140 chars, 1 sentence, explicit grammatical subject, no bare pronouns, and sense qualifier."""
     txt = (fact_text or "").strip()
     if not txt:
         return CheckVerdict(passed=False, reason="Empty fact text.")
@@ -278,6 +281,29 @@ def check_clear_on_its_own_rules(
             passed=False,
             reason="Does not explicitly name its subject so it cannot stand on its own.",
         )
+
+    # If evidence writes "a/an <subject>", <subject> is a singular count noun:
+    # reject facts opening with the bare singular <subject> plus "are" or "have" (e.g. "Octopus are/have...").
+    combined_ev = " ".join(e for e in evidence_texts if e)
+    if combined_ev:
+        checked_singulars: set[str] = set()
+        for term in subject_terms:
+            clean_term = re.sub(r"\s*\([^)]+\)", "", term.lower()).strip()
+            clean_term = re.sub(r"^(the|a|an)\s+", "", clean_term)
+            if not clean_term or clean_term in checked_singulars or clean_term in PLURALIA_TANTUM:
+                continue
+            if clean_term.endswith("s") and not clean_term.endswith(("ss", "us", "is")):
+                continue
+            checked_singulars.add(clean_term)
+            if re.search(rf"\ban?\s+{re.escape(clean_term)}\b", combined_ev, re.IGNORECASE):
+                if re.match(rf"^{re.escape(clean_term)}\s+(?:are|have)\b", txt, re.IGNORECASE):
+                    return CheckVerdict(
+                        passed=False,
+                        reason=(
+                            f"Opens with bare singular subject '{clean_term}' plus 'are'/'have' when evidence "
+                            f"uses 'a/an {clean_term}'; use plural or an article."
+                        ),
+                    )
 
     # For ambiguous topics (e.g., "Mercury"), require explicit sense context in the sentence itself
     if is_ambiguous_sense and sense_label:
@@ -629,24 +655,36 @@ class LazyEmbedder:
 
 
 class DedupeChecker:
-    """Near-duplicate detector combining exact hash, content-lemma Jaccard, 3-gram Jaccard, and embeddings."""
+    """Near-duplicate detector combining exact hash, snippet+number overlap, lemma/3-gram Jaccard, and embeddings."""
 
     def __init__(
         self,
         existing_facts: Iterable[str] = (),
         use_embeddings: bool = True,
         cosine_threshold: float = 0.86,
+        existing_records: Iterable[tuple[str, Iterable[str]]] = (),
     ) -> None:
         self.use_embeddings = use_embeddings
         self.cosine_threshold = cosine_threshold
         self._items: list[dict[str, object]] = []
-        initial = [t for t in existing_facts if t and t.strip()]
-        if initial:
-            vecs = LazyEmbedder.embed(initial) if use_embeddings else [None] * len(initial)
-            for txt, vec in zip(initial, vecs):
-                self._register_prepared(txt, vec)
+        seeded_pairs: list[tuple[str, set[str]]] = [
+            (t, set()) for t in existing_facts if t and t.strip()
+        ]
+        for t, snips in existing_records:
+            if t and t.strip():
+                seeded_pairs.append((t, {str(s).strip() for s in snips if str(s).strip()}))
+        if seeded_pairs:
+            texts_only = [t for t, _ in seeded_pairs]
+            vecs = LazyEmbedder.embed(texts_only) if use_embeddings else [None] * len(texts_only)
+            for (txt, snips), vec in zip(seeded_pairs, vecs):
+                self._register_prepared(txt, vec, snips)
 
-    def _register_prepared(self, text: str, vec: list[float] | None) -> None:
+    def _register_prepared(
+        self,
+        text: str,
+        vec: list[float] | None,
+        snippets: set[str] | None = None,
+    ) -> None:
         self._items.append(
             {
                 "text": text,
@@ -654,16 +692,24 @@ class DedupeChecker:
                 "lemmas": content_lemmas(text),
                 "trigrams": char_trigrams(text),
                 "nums": extract_normalized_numbers(text),
+                "snippets": set(snippets or ()),
                 "vec": vec,
             }
         )
 
-    def check_and_add_if_new(self, candidate_text: str, *, record_on_pass: bool = True) -> CheckVerdict:
+    def check_and_add_if_new(
+        self,
+        candidate_text: str,
+        *,
+        cited_snippets: Iterable[str] = (),
+        record_on_pass: bool = True,
+    ) -> CheckVerdict:
         """Check whether candidate repeats any stored fact; optionally add it on pass."""
         c_hash = fact_norm_hash(candidate_text)
         c_lemmas = content_lemmas(candidate_text)
         c_tri = char_trigrams(candidate_text)
         c_nums = extract_normalized_numbers(candidate_text)
+        c_snips = {str(s).strip() for s in cited_snippets if str(s).strip()}
 
         for item in self._items:
             ref_txt = str(item["text"])
@@ -674,6 +720,21 @@ class DedupeChecker:
                 )
 
             ref_nums: set[str] = item["nums"]  # type: ignore[assignment]
+            ref_snips: set[str] = item["snippets"]  # type: ignore[assignment]
+            if c_snips and ref_snips and c_nums and ref_nums:
+                shared_snips = c_snips & ref_snips
+                shared_nums = c_nums & ref_nums
+                if shared_snips and shared_nums:
+                    disp_snip = sorted(s.split(":", 1)[-1] for s in shared_snips)[0]
+                    disp_num = sorted(shared_nums)[0]
+                    return CheckVerdict(
+                        passed=False,
+                        reason=(
+                            f"Cites the same evidence snippet ({disp_snip}) with the same number ({disp_num}) "
+                            f"as kept fact: '{ref_txt}'"
+                        ),
+                    )
+
             # Distinct numbers on a short fact (e.g. "three hearts" vs "eight arms") guard against false merges
             conflicting_numbers = bool(c_nums and ref_nums and c_nums != ref_nums)
 
@@ -719,5 +780,5 @@ class DedupeChecker:
             c_vec = LazyEmbedder.embed([candidate_text])[0]
 
         if record_on_pass:
-            self._register_prepared(candidate_text, c_vec)
+            self._register_prepared(candidate_text, c_vec, c_snips)
         return CheckVerdict(passed=True)

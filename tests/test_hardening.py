@@ -865,3 +865,125 @@ def test_final_freeze_religious_punctuation_hedges_and_verifier_rules() -> None:
     assert "one specific species" in vp
     assert "'about N' and 'average of N' mean the same" in vp
     assert "ONLY for religious belief or supernatural claims" in vp
+
+
+def test_narrow_freeze_bare_subject_plural_verb_same_snippet_number_dedupe_and_religious_title(tmp_path: Path) -> None:
+    from src.catalogue import CatalogueService
+    from src.checks import DedupeChecker, check_clear_on_its_own_rules, check_neutral_rules
+    from src.models import ResolvedTopicSense
+    from src.pipeline import build_generator_prompt
+
+    # 1. Generator prompt allows plural/article subjects; code check rejects bare singular + "are"/"have"
+    oct_snip = EvidenceSnippet(
+        snippet_id="S1",
+        source_url="https://en.wikipedia.org/wiki/Octopus",
+        source_title="Octopus",
+        revision_or_qid="enwiki_rev:1",
+        quote="[Lead] An octopus (pl.: octopuses) is a soft-bodied, eight-limbed mollusc.",
+    )
+    gp = build_generator_prompt(
+        ResolvedTopicSense(raw_query="octopus", canonical_title="Octopus", snippets=[oct_snip]),
+        max_candidates=6,
+    )
+    assert "Octopuses" in gp and "An octopus" in gp
+
+    for bad_open in (
+        "Octopus are soft-bodied marine animals with eight arms.",
+        "Octopus have three hearts that pump blue blood.",
+    ):
+        v_bad = check_clear_on_its_own_rules(
+            fact_text=bad_open,
+            subject_terms=["Octopus", "octopus", "octopuses"],
+            evidence_texts=[oct_snip.quote],
+        )
+        assert v_bad.passed is False
+        assert "bare singular subject" in (v_bad.reason or "")
+
+    for good_open in (
+        "Octopuses have three hearts that pump blue blood.",
+        "An octopus has three hearts that pump blue blood.",
+    ):
+        assert check_clear_on_its_own_rules(
+            fact_text=good_open,
+            subject_terms=["Octopus", "octopus", "octopuses"],
+            evidence_texts=[oct_snip.quote],
+        ).passed is True
+
+    # Pluralia tantum ("Cattle are/have...") and regular plurals ("Fireworks are...") still pass even if noun-adjunct appears
+    assert check_clear_on_its_own_rules(
+        fact_text="Cattle have about 22,000 genes.",
+        subject_terms=["Cattle", "cow"],
+        evidence_texts=["Farmers ran a cattle ranch where the gestation for a cow is nine months."],
+    ).passed is True
+    assert check_clear_on_its_own_rules(
+        fact_text="Cow have about 22,000 genes.",
+        subject_terms=["Cattle", "cow"],
+        evidence_texts=["Farmers ran a cattle ranch where the gestation for a cow is nine months."],
+    ).passed is False
+    assert check_clear_on_its_own_rules(
+        fact_text="Fireworks are low explosive pyrotechnic devices.",
+        subject_terms=["Fireworks", "firework"],
+        evidence_texts=["Crowds watched a fireworks display and lit a firework rocket."],
+    ).passed is True
+
+    # 2. Dedupe rejects a second fact citing the same snippet with the same number (while allowing different numbers or different articles)
+    dedupe = DedupeChecker(use_embeddings=False)
+    assert dedupe.check_and_add_if_new(
+        "The Moon reflects only about 12% of the light that hits it.",
+        cited_snippets=["Moon:S9"],
+    ).passed is True
+    dup_s9 = dedupe.check_and_add_if_new(
+        "The Moon's surface albedo is about 0.12, meaning it reflects 12% of sunlight.",
+        cited_snippets=["Moon:S9"],
+    )
+    assert dup_s9.passed is False and "S9" in (dup_s9.reason or "") and "12" in (dup_s9.reason or "")
+
+    # Different numbers on the same snippet pass ("six" vs "eight" on S3)
+    assert dedupe.check_and_add_if_new(
+        "Lionel Messi has won six European Golden Shoes.",
+        cited_snippets=["Lionel Messi:S3"],
+    ).passed is True
+    assert dedupe.check_and_add_if_new(
+        "Lionel Messi has won eight Ballons d'Or during his career.",
+        cited_snippets=["Lionel Messi:S3"],
+    ).passed is True
+    dup_s3_8 = dedupe.check_and_add_if_new(
+        "Lionel Messi has been named FIFA's best player eight times.",
+        cited_snippets=["Lionel Messi:S3"],
+    )
+    assert dup_s3_8.passed is False and "S3" in (dup_s3_8.reason or "") and "8" in (dup_s3_8.reason or "")
+
+    # Different articles sharing snippet label S1 and number 1 do NOT collide
+    assert dedupe.check_and_add_if_new(
+        "The planet Mercury is the 1st planet from the Sun.",
+        cited_snippets=["Mercury (planet):S1"],
+    ).passed is True
+
+    # Catalogue ingest boundary also blocks same-snippet + same-number duplicates
+    db = LocalSQLiteBackend(tmp_path / "snip_num_dedupe.db")
+    db.init_schema()
+    cat = CatalogueService(db, use_embeddings_for_ingest_dedupe=False)
+    try:
+        c1 = _candidate("Lionel Messi", "Lionel Messi has been a UNICEF Goodwill Ambassador since 2010.")
+        c2 = _candidate("Lionel Messi", "Lionel Messi travelled to Haiti in 2010 to help children after the quake.")
+        ok1, _, _ = cat.ingest_candidate(c1)
+        ok2, reason2, _ = cat.ingest_candidate(c2)
+        assert ok1 is True
+        assert ok2 is False and "S1" in (reason2 or "") and "2010" in (reason2 or "")
+    finally:
+        db.close()
+
+    # 3. Religious topics: "removes ... obstacles" with words in between still needs "believed" or "Hindus"; "Lord of" title is not enough
+    for unattributed_claim in (
+        "Ganesha removes both material and spiritual obstacles.",
+        "Ganesha is called Vighneshvara, the Lord of Obstacles, who removes both material and spiritual obstacles.",
+        "Ganesha, the Lord of Obstacles, removes obstacles for travelers.",
+    ):
+        v_rel = check_neutral_rules(unattributed_claim, "religious_or_belief")
+        assert v_rel.passed is False, f"Expected failure on: {unattributed_claim}"
+
+    for attributed_claim in (
+        "Hindus believe Ganesha, the Lord of Obstacles, removes both material and spiritual obstacles.",
+        "Ganesha is believed to remove both material and spiritual obstacles.",
+    ):
+        assert check_neutral_rules(attributed_claim, "religious_or_belief").passed is True
