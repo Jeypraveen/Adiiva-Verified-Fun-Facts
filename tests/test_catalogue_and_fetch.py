@@ -792,7 +792,7 @@ def test_new_aliases_reach_an_already_populated_catalogue_on_restart(tmp_path: P
             # The alias reconciler is what actually applies it.
             synced = cat.sync_wikidata_aliases(alias_file)
             assert synced["topics_matched"] >= 1
-            assert synced["alias_rows_written"] >= 4
+            assert synced["alias_rows_attempted"] >= 4
 
             after = client.get("/fetch", params={"topic": "bull", "reader_id": "r_after"}).json()
             assert after["hit"] is True, "new alias still did not reach the populated catalogue"
@@ -803,5 +803,70 @@ def test_new_aliases_reach_an_already_populated_catalogue_on_restart(tmp_path: P
             assert client.get(
                 "/fetch", params={"topic": "bulls", "reader_id": "r_again"}
             ).json()["hit"] is True
+    finally:
+        backend.close()
+
+
+def test_alias_sync_runs_on_app_startup_not_just_when_called_directly(tmp_path: Path) -> None:
+    """Pins the BOOT WIRING, not the function.
+
+    The first version of this test called `sync_wikidata_aliases()` directly, so deleting the call
+    in `src/api.py` lifespan would not have failed anything - the fix would have been correct and
+    disconnected, which is the same class of bug the alias sync exists to prevent. This drives it
+    through `TestClient`, which runs the real lifespan, so the wiring itself is under test.
+    """
+    db_file = tmp_path / "boot_sync.db"
+    backend = LocalSQLiteBackend(db_file)
+    backend.init_schema()
+    now = "2026-01-01T00:00:00+00:00"
+
+    # A populated catalogue: one topic carrying Q830, one active fact. This is the production
+    # condition in which seed_from_jsonl short-circuits.
+    backend.execute_batch(
+        [
+            (
+                "INSERT INTO topics (topic_id, canonical_title, sense_label, entity_kind, wikidata_qid, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                ["cattle", "Cattle", None, "general", "Q830", now],
+            ),
+            (
+                "INSERT OR IGNORE INTO topic_aliases (alias_norm, topic_id, alias_source) VALUES (?, ?, ?)",
+                ["cattle", "cattle", "canonical"],
+            ),
+            (
+                "INSERT INTO facts (fact_id, topic_id, fact_text, norm_hash, min_age, safety_level,"
+                " fun_score, status, evidence_json, checks_json, run_id, created_at,"
+                " direct_cost_usd, allocated_cost_per_kept_usd, generator_model, verifier_model)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 'active', '[]', '{}', 'run_x', ?, 0.0, 0.0, 'g', 'v')",
+                ["fact_boot_1", "cattle", "Cattle chew their food twice.", "hash_boot_1", 7, "strict", 4, now],
+            ),
+        ]
+    )
+
+    settings = Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file, cache_dir=tmp_path)
+    app = create_app(
+        settings=settings,
+        backend=backend,
+        pipeline=ExplodingPipeline(None),  # type: ignore[arg-type]
+        auto_seed=True,  # exercise the real boot path
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    try:
+        # TestClient as a context manager runs startup/shutdown, i.e. the lifespan that should
+        # reconcile samples/wikidata_aliases.json into an already-populated catalogue.
+        with TestClient(app) as client:
+            resp = client.get("/fetch", params={"topic": "bull", "reader_id": "boot_reader"}).json()
+            assert resp["hit"] is True, (
+                "boot did not reconcile the alias file: 'bull' should reach Cattle on a populated "
+                "catalogue. Is the sync_wikidata_aliases() call still in the api.py lifespan?"
+            )
+            assert resp["matched_topic_ids"] == ["cattle"]
+
+        # Provenance: hand-added everyday names must not claim to have come from Wikidata.
+        rows = backend.query_all(
+            "SELECT alias_source FROM topic_aliases WHERE alias_norm = ? AND topic_id = ?",
+            ["bull", "cattle"],
+        )
+        assert rows and rows[0]["alias_source"] == "alias_file"
     finally:
         backend.close()

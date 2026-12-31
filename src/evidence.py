@@ -327,6 +327,17 @@ def fold_accents(text: str) -> str:
     space) shreds accented words: "pokemon" written with an acute accent became "pok mon", two
     tokens that match nothing. Both the stored alias and the reader's query pass through here, so
     either spelling resolves to the same key regardless of which one was indexed.
+
+    KNOWN GAP: NFKD only decomposes characters that HAVE a canonical decomposition - a base letter
+    plus a combining mark. Letters that are atomic in Unicode survive untouched and are still
+    shredded by the punctuation strip, so this fixes some scripts and not others:
+
+        Godel, cafe, Dvorak, Angstrom   fold correctly
+        Soren -> "s ren",  Lodz -> "odz",  Strasse -> "stra e"   still broken
+
+    Covering those needs an explicit transliteration map (o-slash -> o, l-stroke -> l, eszett ->
+    ss). Not added: every topic in this catalogue is English Wikipedia content, so the gap is
+    currently unreachable - but it would bite the moment a Nordic or Polish topic is ingested.
     """
     return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
 
