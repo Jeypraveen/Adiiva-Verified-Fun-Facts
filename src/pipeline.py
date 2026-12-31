@@ -742,6 +742,13 @@ class FactPipeline:
             )
         )
         kept = all_passing[:max_kept]
+        for overflow_rec in all_passing[max_kept:]:
+            cap_reason = f"Passed all 7 checks; omitted because topic reached the {max_kept}-fact cap."
+            overflow_rec.decision = "rejected"
+            overflow_rec.rank = None
+            overflow_rec.checks.new = CheckVerdict(passed=False, reason=cap_reason)
+            overflow_rec.rejection_reasons = [f"over_topic_cap: {cap_reason}"]
+            all_rejected.append(overflow_rec)
 
         total_p = sum(r.prompt_tokens for r in ledger)
         total_c = sum(r.completion_tokens for r in ledger)

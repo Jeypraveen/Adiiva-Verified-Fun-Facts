@@ -1286,3 +1286,60 @@ def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
     m_compact = TopicMatcher(big_aliases, {f"t{i}": None for i in range(5000)})
     total_postings = sum(len(v) for v in m_compact.delete_index.values())
     assert total_postings <= 5000 * 15
+
+
+def test_passing_facts_beyond_ten_are_recorded_as_rejected_over_topic_cap(tmp_path: Path) -> None:
+    from src.models import CallCostRecord, ResolvedTopicSense
+    from src.pipeline import FactPipeline
+
+    clauses = [
+        "apple orchards", "river valleys", "cloud forests", "stone bridges",
+        "tiger reserves", "piano halls", "rocket pads", "candle shops",
+        "garden paths", "pencil factories", "island harbours", "violin studios",
+    ]
+    sn = EvidenceSnippet(
+        snippet_id="S1",
+        quote="[Lead] Widgets operate across " + ", ".join(clauses) + ".",
+        source_url="https://en.wikipedia.org/wiki/Widget",
+        source_title="Widget",
+        revision_or_qid="1",
+    )
+    sense = ResolvedTopicSense(
+        raw_query="widget",
+        canonical_title="Widget",
+        entity_kind="general",
+        snippets=[sn] + [sn.model_copy(update={"snippet_id": f"S{i}"}) for i in range(2, 7)],
+    )
+
+    class _TwoSenseRetriever:
+        def resolve_topic(self, _: str) -> list[ResolvedTopicSense]:
+            return [sense, sense]
+
+    class _TwelvePassingLLM:
+        def __init__(self) -> None:
+            self.gen_calls = 0
+
+        def complete_json(self, *, stage: str, model: str, ledger: list[CallCostRecord], **_: object) -> dict:
+            ledger.append(CallCostRecord(stage=stage, provider="groq", model=model, total_tokens=100, succeeded=True))  # type: ignore[arg-type]
+            if stage == "generate":
+                self.gen_calls += 1
+                batch = clauses[:6] if self.gen_calls == 1 else clauses[6:]
+                return {"candidates": [{"fact_text": f"Widgets operate across {item}.", "citations": ["S1"]} for item in batch]}
+            return {
+                "verdicts": [
+                    {"index": i, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4}
+                    for i in range(7)
+                ]
+            }
+
+    pipe = FactPipeline(
+        settings=Settings(cache_dir=tmp_path),
+        llm_client=_TwelvePassingLLM(),  # type: ignore[arg-type]
+        retriever=_TwoSenseRetriever(),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    res = pipe.run_topic("widget")
+    assert len(res.kept_facts) == 10
+    assert len(res.rejected_candidates) == 2
+    assert all(r.decision == "rejected" and r.rank is None for r in res.rejected_candidates)
+    assert all(r.rejection_reasons and r.rejection_reasons[0].startswith("over_topic_cap:") for r in res.rejected_candidates)
