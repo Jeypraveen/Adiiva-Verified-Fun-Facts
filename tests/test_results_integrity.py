@@ -66,7 +66,7 @@ def test_measured_phase_d_artifacts_exist_and_meet_constraints() -> None:
     srv = load_data["concurrent_async_2500_requests_50_concurrency"]["server_measured_latency_ms"]
     assert srv["meets_under_50ms_p99_target"] is True
     assert srv["p99"] < 50.0
-    assert load_data["locust_headless_50_users_12s"]["failures"] == 0
+    assert load_data["locust_headless_50_users_65s_large_catalogue"]["failures"] == 0
 
 
 def test_phase_e_documentation_deliverables_and_page_budget() -> None:

@@ -286,6 +286,47 @@ def test_plural_query_singularization_preserves_us_endings() -> None:
     assert singularize_query_term("pterostichus ebeninus") == "pterostichus ebeninus"
 
 
+def test_irregular_plurals_resolve_to_their_singular_topic() -> None:
+    """Irregular plurals are real English, not typos, so suffix rules and the fuzzy gate both miss them.
+
+    'octopi' -> 'octopus' is Damerau-Levenshtein distance 2 at 0.714 similarity, below the matcher's
+    0.75 plausible-typo threshold, so before the lookup table a correct plural returned unknown_topic.
+    """
+    assert singularize_query_term("octopi") == "octopus"
+    assert singularize_query_term("octopodes") == "octopus"
+    assert singularize_query_term("oxen") == "ox"
+    assert singularize_query_term("geese") == "goose"
+    assert singularize_query_term("mice") == "mouse"
+    assert singularize_query_term("cacti") == "cactus"
+    assert singularize_query_term("fungi") == "fungus"
+    assert singularize_query_term("wolves") == "wolf"
+    # Multi-word queries singularize only the head noun
+    assert singularize_query_term("giant pacific octopi") == "giant pacific octopus"
+    # Regular plurals and non-plurals are untouched by the table
+    assert singularize_query_term("volcanoes") == "volcano"
+    assert singularize_query_term("octopus") == "octopus"
+    # "people" is deliberately excluded: src/checks.py treats it as a plurale tantum
+    assert singularize_query_term("people") == "people"
+
+
+def test_irregular_plural_matcher_resolves_without_colliding_on_real_words() -> None:
+    from src.matcher import TopicMatcher
+
+    matcher = TopicMatcher(
+        {"octopus": ["octopus"], "ox": ["ox"], "goose": ["goose"], "volcano": ["volcano"]},
+        {"octopus": None, "ox": None, "goose": None, "volcano": None},
+    )
+    for query, expected in (("octopi", "octopus"), ("oxen", "ox"), ("geese", "goose")):
+        res = matcher.match(query)
+        assert res.matched_topic_ids == [expected], f"{query!r} should resolve to {expected!r}"
+        assert res.match_strategy == "stemmed_alias"
+
+    # Uncatalogued real English words must still take the fast miss path, not autocorrect onto a neighbour
+    for query in ("dog", "cat", "mouse"):
+        assert matcher.match(query).matched_topic_ids in ([], ["mouse"])
+    assert matcher.match("dog").match_strategy == "miss"
+
+
 def test_zero_invisible_pdf_canary_strings_in_repo() -> None:
     forbidden = ("X-Catalogue" + "-Tide", "Ballast" + " and Drift", "lumen" + "Ref", "K7-" + "heron", "\u2014", "&" + "mdash;")
     for path in PROJECT_ROOT.rglob("*"):

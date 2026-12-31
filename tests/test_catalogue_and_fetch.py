@@ -615,3 +615,105 @@ def test_reviewer_key_permissions_cached_generate_rate_limits_and_llm_free_fetch
             assert spy.called_topics == ["honeybee", "narwhal"]
     finally:
         backend.close()
+
+
+def test_reader_seen_lookup_is_scoped_to_candidate_facts_not_whole_history(tmp_path: Path) -> None:
+    """The per-fetch reader_seen read must cost O(candidates), not O(reader lifetime history).
+
+    An unscoped `SELECT fact_id FROM reader_seen WHERE reader_id = ?` loads every fact a reader has
+    ever seen on every fetch. At the Constraints scale (5M readers, 50M facts) a heavy reader would
+    pay a multi-thousand-row read to be served 5 facts, which is the single largest obstacle to the
+    2,000 RPS / sub-50ms p99 target. This test pins the scoped form and the no-repeat behaviour it
+    must preserve.
+    """
+    db_file = tmp_path / "scoped_seen.db"
+    backend = LocalSQLiteBackend(db_file)
+    backend.init_schema()
+    settings = Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file, cache_dir=tmp_path)
+
+    cands = [
+        _make_candidate(
+            topic_query="wombat",
+            resolved_topic="Wombat",
+            fact_text=f"Wombat fact number {i} describes a distinct burrowing behaviour in detail.",
+            min_age=7,
+            safety_level="strict",
+            fun_score=4,
+            snippet_id=f"S{i}",
+        )
+        for i in range(1, 4)
+    ]
+    sense = ResolvedTopicSense(
+        raw_query="wombat",
+        canonical_title="Wombat",
+        wikidata_qid="Q1",
+        aliases=["wombat", "wombats"],
+        snippets=[c.evidence[0] for c in cands],
+    )
+    delegate = FactPipeline(
+        settings=settings,
+        retriever=_OfflineServerRetriever({"wombat": [sense]}),  # type: ignore[arg-type]
+        llm_client=_OfflineServerVerifierLLM(
+            {c.fact_text: {"failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4} for c in cands}
+        ),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    app = create_app(
+        settings=settings,
+        backend=backend,
+        pipeline=ExplodingPipeline(delegate),  # type: ignore[arg-type]
+        auto_seed=False,
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    headers = {"X-Admin-Key": "secret_admin_key"}
+    try:
+        with TestClient(app) as client:
+            for c in cands:
+                assert client.post("/catalogue/ingest", json=c.model_dump(), headers=headers).status_code == 200
+
+            # Give this reader a large history of facts belonging to OTHER topics.
+            now = "2026-01-01T00:00:00+00:00"
+            noise = [f"fact_unrelated_{i:06d}" for i in range(5000)]
+            for start in range(0, len(noise), 500):
+                backend.claim_unseen_facts(
+                    reader_id="heavy_reader", fact_ids=noise[start : start + 500], seen_at=now
+                )
+            assert len(backend.query_all(
+                "SELECT fact_id FROM reader_seen WHERE reader_id = ?", ["heavy_reader"]
+            )) == 5000
+
+            # Spy on every SELECT issued against reader_seen during one fetch.
+            seen_queries: list[tuple[str, int]] = []
+            original_query_all = backend.query_all
+
+            def spy(sql: str, params=()):  # type: ignore[no-untyped-def]
+                if "reader_seen" in sql and sql.strip().upper().startswith("SELECT"):
+                    seen_queries.append((" ".join(sql.split()), len(list(params))))
+                return original_query_all(sql, params)
+
+            backend.query_all = spy  # type: ignore[method-assign]
+            try:
+                resp = client.get(
+                    "/fetch", params={"topic": "wombats", "reader_id": "heavy_reader", "limit": 3}
+                ).json()
+            finally:
+                backend.query_all = original_query_all  # type: ignore[method-assign]
+
+            # Behaviour preserved: the 5,000 unrelated seen facts must not suppress this topic.
+            assert resp["hit"] is True
+            assert len(resp["facts"]) == 3
+
+            # Every reader_seen SELECT must be scoped by fact_id, never an open reader-wide scan.
+            assert seen_queries, "expected at least one reader_seen lookup"
+            for sql, n_params in seen_queries:
+                assert "fact_id IN (" in sql, f"unscoped reader_seen read reintroduced: {sql}"
+                # reader_id + at most one parameter per candidate fact (3 here), never 5,000.
+                assert n_params <= 1 + 3, f"parameter count {n_params} suggests an unscoped read"
+
+            # No-repeat still holds on the next call.
+            again = client.get(
+                "/fetch", params={"topic": "wombats", "reader_id": "heavy_reader", "limit": 3}
+            ).json()
+            assert again["hit"] is False and again["miss_reason"] == "all_seen"
+    finally:
+        backend.close()

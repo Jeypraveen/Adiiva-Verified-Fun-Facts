@@ -15,17 +15,6 @@
     "client_p99_ms": 95.0,
     "client_max_ms": 210.0
   },
-  "locust_headless_50_users_12s": {
-    "duration_seconds": 65,
-    "concurrent_users": 50,
-    "requests": 91869,
-    "failures": 0,
-    "rps": 1411.7,
-    "client_p50_ms": 34.0,
-    "client_p95_ms": 55.0,
-    "client_p99_ms": 95.0,
-    "client_max_ms": 210.0
-  },
   "concurrent_async_2500_requests_50_concurrency": {
     "total_requests": 2500,
     "concurrency": 50,

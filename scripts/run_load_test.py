@@ -353,7 +353,6 @@ def main() -> int:
                 ),
             },
             "locust_headless_50_users_65s_large_catalogue": locust_agg,
-            "locust_headless_50_users_12s": locust_agg,
             "concurrent_async_2500_requests_50_concurrency": async_probe,
         }
         if live_probe is not None:

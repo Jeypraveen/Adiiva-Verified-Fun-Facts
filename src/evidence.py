@@ -326,12 +326,71 @@ def normalize_query_term(query: str) -> str:
     return q
 
 
+# Irregular English plurals whose singular no suffix rule can derive. Latin/Greek plurals
+# ('octopi', 'cacti', 'fungi'), vowel-change plurals ('geese', 'mice') and -en plurals ('oxen').
+# Entries are plural -> singular; the singular side is what topic aliases are indexed under.
+IRREGULAR_PLURAL_TO_SINGULAR: dict[str, str] = {
+    "octopi": "octopus",
+    "octopodes": "octopus",
+    "cacti": "cactus",
+    "fungi": "fungus",
+    "nuclei": "nucleus",
+    "radii": "radius",
+    "stimuli": "stimulus",
+    "bacteria": "bacterium",
+    "larvae": "larva",
+    "antennae": "antenna",
+    "vertebrae": "vertebra",
+    "algae": "alga",
+    "formulae": "formula",
+    "oxen": "ox",
+    "children": "child",
+    "geese": "goose",
+    "mice": "mouse",
+    "lice": "louse",
+    "teeth": "tooth",
+    "feet": "foot",
+    "men": "man",
+    "women": "woman",
+    # NOTE: "people" is deliberately absent - src/checks.py treats it as a plurale tantum.
+    "knives": "knife",
+    "wolves": "wolf",
+    "leaves": "leaf",
+    "calves": "calf",
+    "halves": "half",
+    "loaves": "loaf",
+    "thieves": "thief",
+    "phenomena": "phenomenon",
+    "criteria": "criterion",
+    "indices": "index",
+    "matrices": "matrix",
+    "appendices": "appendix",
+    "crises": "crisis",
+    "analyses": "analysis",
+    "theses": "thesis",
+    "hypotheses": "hypothesis",
+    "oases": "oasis",
+    "media": "medium",
+    "memoranda": "memorandum",
+    "curricula": "curriculum",
+    "symposia": "symposium",
+}
+
+
 def singularize_query_term(norm_q: str) -> str:
-    """Convert common English plural topic queries ('volcanoes', 'cows', 'berries') to singular."""
+    """Convert common English plural topic queries ('volcanoes', 'cows', 'berries') to singular.
+
+    Irregular plurals are handled by table lookup first: their singular forms are not reachable by
+    suffix rules, and they are too far from the singular for the fuzzy matcher to recover them
+    ('octopi' -> 'octopus' is edit distance 2 at 0.714 similarity, below the 0.75 typo gate), so
+    without this table a reader typing a correct English plural gets an unknown_topic miss.
+    """
     words = norm_q.split()
     if not words:
         return norm_q
     last = words[-1]
+    if last in IRREGULAR_PLURAL_TO_SINGULAR:
+        return " ".join([*words[:-1], IRREGULAR_PLURAL_TO_SINGULAR[last]])
     if len(last) <= 3:
         return norm_q
     if last.endswith("ies") and len(last) > 4:
