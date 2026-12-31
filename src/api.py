@@ -203,6 +203,9 @@ def create_app(
                 PROJECT_ROOT / "samples" / "ten_topics.jsonl",
                 PROJECT_ROOT / "samples" / "wikidata_aliases.json",
             )
+            # Runs unconditionally: seed_from_jsonl() no-ops once facts exist, so aliases added
+            # after the first deploy would otherwise never reach a populated database.
+            catalogue.sync_wikidata_aliases(PROJECT_ROOT / "samples" / "wikidata_aliases.json")
         catalogue.warm_cache()
         yield
         if owns_backend:

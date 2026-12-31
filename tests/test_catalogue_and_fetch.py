@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from fastapi.testclient import TestClient
 
@@ -715,5 +716,92 @@ def test_reader_seen_lookup_is_scoped_to_candidate_facts_not_whole_history(tmp_p
                 "/fetch", params={"topic": "wombats", "reader_id": "heavy_reader", "limit": 3}
             ).json()
             assert again["hit"] is False and again["miss_reason"] == "all_seen"
+    finally:
+        backend.close()
+
+
+def test_new_aliases_reach_an_already_populated_catalogue_on_restart(tmp_path: Path) -> None:
+    """Aliases added after the first deploy must still reach a database that already has facts.
+
+    seed_from_jsonl() returns early once `facts` is non-empty, which is correct for facts but meant
+    an alias added to samples/wikidata_aliases.json was silently inert in production: tests built a
+    fresh DB every run and passed, while the live Turso catalogue never saw the new alias.
+    sync_wikidata_aliases() reconciles alias rows independently, on every boot.
+    """
+    db_file = tmp_path / "alias_sync.db"
+    backend = LocalSQLiteBackend(db_file)
+    backend.init_schema()
+    settings = Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file, cache_dir=tmp_path)
+
+    cand = _make_candidate(
+        topic_query="cow",
+        resolved_topic="Cattle",
+        fact_text="Cattle have about 22,000 genes, many of which are shared with humans.",
+        min_age=8,
+        safety_level="strict",
+        fun_score=4,
+        snippet_id="S1",
+    )
+    cand.wikidata_qid = "Q830"
+    sense = ResolvedTopicSense(
+        raw_query="cow",
+        canonical_title="Cattle",
+        wikidata_qid="Q830",
+        aliases=["cow", "cattle"],
+        snippets=[cand.evidence[0]],
+    )
+    delegate = FactPipeline(
+        settings=settings,
+        retriever=_OfflineServerRetriever({"cow": [sense]}),  # type: ignore[arg-type]
+        llm_client=_OfflineServerVerifierLLM(
+            {cand.fact_text: {"failed": {}, "min_age": 8, "safety_level": "strict", "fun_score": 4}}
+        ),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    app = create_app(
+        settings=settings,
+        backend=backend,
+        pipeline=ExplodingPipeline(delegate),  # type: ignore[arg-type]
+        auto_seed=False,
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    try:
+        with TestClient(app) as client:
+            assert client.post(
+                "/catalogue/ingest", json=cand.model_dump(), headers={"X-Admin-Key": "secret_admin_key"}
+            ).status_code == 200
+
+            # The catalogue is now POPULATED - this is the production condition.
+            assert int(backend.query_all("SELECT COUNT(*) AS c FROM facts")[0]["c"]) > 0
+
+            # "bull" is not yet an alias, so it misses.
+            before = client.get(
+                "/fetch", params={"topic": "bull", "reader_id": "r_before"}
+            ).json()
+            assert before["hit"] is False
+
+            # A new alias file arrives (as when wikidata_aliases.json gains "bull").
+            alias_file = tmp_path / "aliases.json"
+            alias_file.write_text(json.dumps({"Q830": ["cow", "cattle", "bull", "bulls"]}), encoding="utf-8")
+
+            # seed_from_jsonl alone cannot help: it short-circuits on a populated catalogue.
+            cat = app.state.catalogue
+            seeded = cat.seed_from_jsonl(tmp_path / "nonexistent.jsonl", alias_file)
+            assert seeded.get("already_populated") == 1
+
+            # The alias reconciler is what actually applies it.
+            synced = cat.sync_wikidata_aliases(alias_file)
+            assert synced["topics_matched"] >= 1
+            assert synced["alias_rows_written"] >= 4
+
+            after = client.get("/fetch", params={"topic": "bull", "reader_id": "r_after"}).json()
+            assert after["hit"] is True, "new alias still did not reach the populated catalogue"
+            assert after["matched_topic_ids"] == ["cattle"]
+
+            # Idempotent: a second run changes nothing and still resolves.
+            cat.sync_wikidata_aliases(alias_file)
+            assert client.get(
+                "/fetch", params={"topic": "bulls", "reader_id": "r_again"}
+            ).json()["hit"] is True
     finally:
         backend.close()

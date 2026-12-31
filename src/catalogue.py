@@ -1124,6 +1124,48 @@ class CatalogueService:
             server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
         )
 
+    def sync_wikidata_aliases(self, aliases_json_path: Path) -> dict[str, int]:
+        """Reconcile the Wikidata alias file into `topic_aliases` on every boot.
+
+        `seed_from_jsonl` returns early as soon as the `facts` table is non-empty, so any alias
+        added to the JSON after the first deploy never reached an already-populated database:
+        the change was correct in the file and completely inert in production. Alias rows do not
+        depend on facts, so they are reconciled separately here, every start.
+
+        Idempotent and additive: `INSERT OR IGNORE` against `PRIMARY KEY (alias_norm, topic_id)`
+        means re-running changes nothing, and an alias is never removed - deletions stay a
+        deliberate manual act rather than a side effect of editing a file.
+        """
+        if not aliases_json_path.exists():
+            return {"alias_rows_written": 0, "topics_matched": 0}
+        qid_aliases: dict[str, list[str]] = json.loads(aliases_json_path.read_text(encoding="utf-8"))
+        if not qid_aliases:
+            return {"alias_rows_written": 0, "topics_matched": 0}
+
+        rows = self.db.query_all("SELECT topic_id, wikidata_qid FROM topics WHERE wikidata_qid IS NOT NULL")
+        by_qid: dict[str, list[str]] = {}
+        for r in rows:
+            by_qid.setdefault(str(r["wikidata_qid"]), []).append(str(r["topic_id"]))
+
+        stmts: list[tuple[str, list[Any]]] = []
+        matched_topics: set[str] = set()
+        for qid, aliases in qid_aliases.items():
+            for topic_id in by_qid.get(qid, []):
+                matched_topics.add(topic_id)
+                for alias in aliases or []:
+                    norm_a = normalize_alias_key(alias)
+                    if norm_a:
+                        stmts.append(
+                            (
+                                "INSERT OR IGNORE INTO topic_aliases (alias_norm, topic_id, alias_source) VALUES (?, ?, ?)",
+                                [norm_a, topic_id, "wikidata_alias"],
+                            )
+                        )
+        if stmts:
+            self.db.execute_batch(stmts)
+            self.invalidate_cache()
+        return {"alias_rows_written": len(stmts), "topics_matched": len(matched_topics)}
+
     def seed_from_jsonl(
         self,
         jsonl_path: Path,
