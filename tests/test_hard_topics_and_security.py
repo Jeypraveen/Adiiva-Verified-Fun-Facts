@@ -4,6 +4,7 @@ multi-citation evidence, rerun dedupe_scope, and repository hygiene (zero invisi
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -325,6 +326,53 @@ def test_irregular_plural_matcher_resolves_without_colliding_on_real_words() -> 
     for query in ("dog", "cat", "mouse"):
         assert matcher.match(query).matched_topic_ids in ([], ["mouse"])
     assert matcher.match("dog").match_strategy == "miss"
+
+
+def test_accented_queries_fold_to_their_plain_ascii_alias_key() -> None:
+    """normalize_alias_key replaces every non [a-z0-9\\s] char with a space.
+
+    Before NFKD folding that shredded accented words into multiple tokens ("pokemon" written with
+    an acute accent became "pok mon"), so an accented topic could never be reached by its plain
+    spelling and vice versa. Folding runs on both the stored alias and the reader's query.
+    """
+    from src.matcher import normalize_alias_key
+
+    assert normalize_alias_key("Pokémon") == "pokemon"
+    assert normalize_alias_key("café") == "cafe"
+    assert normalize_alias_key("Gödel") == "godel"
+    assert normalize_alias_key("naïve") == "naive"
+    assert normalize_alias_key("Ishirō Honda") == "ishiro honda"
+    assert normalize_alias_key("São Paulo") == "sao paulo"
+    # Plain ASCII and article stripping are unchanged
+    assert normalize_alias_key("octopus") == "octopus"
+    assert normalize_alias_key("the Moon") == "moon"
+
+    # An alias indexed WITH accents is reachable by the unaccented query, and vice versa.
+    from src.matcher import TopicMatcher
+
+    m = TopicMatcher({"Pokémon": ["pokemon_topic"]}, {"pokemon_topic": None})
+    assert m.match("pokemon").matched_topic_ids == ["pokemon_topic"]
+    assert m.match("Pokémon").matched_topic_ids == ["pokemon_topic"]
+
+
+def test_everyday_cattle_names_resolve_to_the_cattle_topic() -> None:
+    """'bull' is an everyday name for cattle but a real English word, so the valid-word guard
+
+    sends it to the fast miss path before fuzzy matching can help. Exact-alias lookup runs first,
+    so seeding the alias is what makes it resolve.
+    """
+    aliases = json.loads((PROJECT_ROOT / "samples" / "wikidata_aliases.json").read_text(encoding="utf-8"))
+    cattle = {a.lower() for a in aliases["Q830"]}
+    for name in ("cow", "cows", "cattle", "bull", "bulls", "heifer"):
+        assert name in cattle, f"{name!r} missing from the Cattle (Q830) alias set"
+
+    from src.matcher import TopicMatcher
+
+    m = TopicMatcher({a: ["cattle"] for a in aliases["Q830"]}, {"cattle": None})
+    for name in ("cow", "bull", "bulls", "heifer"):
+        assert m.match(name).matched_topic_ids == ["cattle"], f"{name!r} should resolve to cattle"
+    # An unrelated real word must still miss rather than collide onto cattle
+    assert m.match("dog").matched_topic_ids == []
 
 
 def test_zero_invisible_pdf_canary_strings_in_repo() -> None:

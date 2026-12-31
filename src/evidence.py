@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from typing import Any
 import httpx
 
@@ -319,8 +320,19 @@ def split_into_evidence_sentences(text: str, max_sentences: int = 24) -> list[st
     return selected
 
 
+def fold_accents(text: str) -> str:
+    """Strip diacritics via NFKD so accented and unaccented spellings normalize identically.
+
+    Without this, `normalize_alias_key` (which replaces every non `[a-z0-9\\s]` character with a
+    space) shreds accented words: "pokemon" written with an acute accent became "pok mon", two
+    tokens that match nothing. Both the stored alias and the reader's query pass through here, so
+    either spelling resolves to the same key regardless of which one was indexed.
+    """
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
 def normalize_query_term(query: str) -> str:
-    q = query.strip().lower()
+    q = fold_accents(query).strip().lower()
     q = re.sub(r"^(the|a|an)\s+", "", q)
     q = re.sub(r"\s+", " ", q)
     return q

@@ -62,7 +62,7 @@ The service runs on **Render Free** (`512 MB` RAM) backed by **Turso Free** (`aw
   - **Why 9 topic names appear in the JSONL lines, not 10**: the 10th topic, *Pterostichus ebeninus* (an obscure ground beetle), resolved to a single Wikidata description line ("species of insect"). The generator returned **0 candidates** rather than padding, so it contributes **0 JSONL lines** (`0` kept, `0` rejected; `$0.000158` / `891` tokens logged in [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json)).
 - `results/` - Reproducible measured outputs ([results/benchmark_results.json](results/benchmark_results.json), [results/evaluation_results.json](results/evaluation_results.json), [results/load_test_results.json](results/load_test_results.json)).
 - `src/` - Core implementation (`config.py`, `models.py`, `cache.py`, `llm_client.py`, `evidence.py`, `checks.py`, `judge.py`, `pipeline.py`, `db.py`, `matcher.py`, `catalogue.py`, `metrics.py`, `playground.py`, `api.py`).
-- `tests/` - `80` offline unit, hardening, security, and artifact-integrity tests (`pytest`).
+- `tests/` - `82` offline unit, hardening, security, and artifact-integrity tests (`pytest`).
 
 ---
 
@@ -91,7 +91,7 @@ Variables in `.env`:
 - `ADMIN_API_KEY`: Protects admin-only mutations (`POST /catalogue/ingest`, `POST /facts/{id}/recall`) and admin `/generate` or `/audit/candidates` calls via `X-Admin-Key`.
 - `REVIEWER_API_KEY`: Separate reviewer access key accepted on `POST /generate` and `GET /audit/candidates` (via `X-Reviewer-Key`, capped at `3/hour` and `10/day` for uncached topic generations).
 
-### 3. Run Offline Tests (80 Tests, No API Keys or Internet Required)
+### 3. Run Offline Tests (82 Tests, No API Keys or Internet Required)
 ```bash
 python -m pytest -v
 ```
@@ -155,7 +155,7 @@ python -m scripts.run_evaluation
 | **Fail-closed Turso batches** | Chained `/v2/pipeline` steps abort on error and execute `ROLLBACK` if `COMMIT` does not succeed, with one retry on transient `502/503/504`. | `src/db.py`, `tests/test_hardening.py` |
 | **Singleflight & clean `503` refund** | Concurrent `/generate` calls for the same topic coalesce into 1 run; upstream Wikipedia/Groq failures return `503` + `Retry-After` and refund the reviewer's quota slot. | `src/api.py`, `tests/test_hardening.py` |
 | **Request tracing & headers** | Every response has `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. | `src/api.py` |
-| **CI** | GitHub Actions runs all `80` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
+| **CI** | GitHub Actions runs all `82` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
 | **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Not verified: Docker daemon was not running on the author's machine, so the image has not been built or run.** Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
 
 ---
@@ -186,7 +186,7 @@ See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmar
 2. `7 / 69` sample kept facts disagreed with the external judge on `true` or `safe` (6 dropped hedges/scope or added tail clauses, plus 1 `octopus` reproductive-anatomy fact with `gonad`/`testis`/`ovary`), and `1` `Ganesha` fact failed `neutral`. On the live service, [scripts/recall_judge_flagged.py](scripts/recall_judge_flagged.py) recalled `7` of those `8` facts via `POST /facts/{id}/recall` (`"external judge: <failed check>"`), skipping the `cow` `"very active"` fact so it is recalled live in the demo; `samples/ten_topics.jsonl` and the published precision numbers describe the set **before** these recalls.
 3. Scaled numbers (`"46 to 70 million"` vs `"46,000,000"`) and *Godzilla* facts without literal `"film"`/`"movie"` keywords caused false rejections (`66.67%` content recall).
 4. Only `2 / 69` seeded facts have `min_age = 6` (`age_band=6-8` serves `50 / 69` at `max_age=8`, but exact `age=6` filters out 7 of 9 topics).
-5. Wikidata child items (`"bull"` under `Cattle`) are not auto-traversed yet, `8` evaluation/benchmark items remain paused in judge checkpoints under `gemini-3.8-flash`'s `20 RPD` free cap, and Render Free spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses).
+5. Wikidata child items are still not **auto-traversed**: `"bull"`, `"bulls"` and `"heifer"` are now seeded by hand into the `Cattle` (`Q830`) alias set, but the resolver does not walk `P31`/`P279` children on its own, so the next such everyday name will miss until someone adds it. `8` evaluation/benchmark items remain paused in judge checkpoints under `gemini-3.8-flash`'s `20 RPD` free cap, and Render Free spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses).
 6. The word rules in `src/checks.py` (safety stems, jargon list, tautology pattern, dare pattern, fiction and religion keywords) are narrow keyword heuristics, not understanding. The goldfish-myth and entanglement-jargon strings were removed, but sparkler-like dare patterns (and the taxonomic tautology pattern) remain; the live verifier carries the general semantic checks. Measured on the assignment's fail examples and paraphrases ([results/example_probe_results.json](results/example_probe_results.json)): `12 / 12` were rejected, but the `fits_the_age` check flagged none of the three entanglement sentences (they were rejected on `true` instead) and the `safe` check missed one sparkler paraphrase.
    - **The `$0` rule layer generalises poorly, and here is the number.** Splitting that same probe by whether the sentence is the assignment's own wording: the deterministic rules caught **`3 / 4` verbatim examples but only `2 / 8` paraphrases** (`5 / 12` overall). The remaining `7 / 12` were rejected by the paid `gpt-oss-120b` verifier, not by the free rules. So `12 / 12` is a *pipeline* result; it is **not** evidence that the rule layer understands the checks. The rules remain worth their place as a `$0` pre-filter (they stopped `22 / 42` sample rejections before any paid call), but they are tuned to wording I had in front of me, and the honest next step is to regenerate them against a held-out paraphrase set rather than against the assignment's examples.
 7. `/fetch` breaks ties on `fun_score` by the hash-based `fact_id` (`src/catalogue.py`), so the pipeline's best-first order is not preserved within a score level (only scores 3 and 4 occur in the data).
