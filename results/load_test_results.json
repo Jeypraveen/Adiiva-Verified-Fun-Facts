@@ -1,60 +1,91 @@
 {
   "test_environment": {
-    "server": "Single-worker Uvicorn (FastAPI) on Windows Python 3.13",
-    "storage": "SQLite WAL mode + L1 in-memory topic/SymSpell/reader-seen write-through cache",
-    "seeded_catalogue": "11 topic senses, 68 active verified facts, 3,000-4,000 simulated readers"
+    "server": "Single-worker Uvicorn (FastAPI) on local Windows Python 3.13 (load generator on same host)",
+    "storage": "Local SQLite WAL + L1 compact TopicMatcher + per-topic LRU fact cache (60s TTL crossed) + durable SQLite reader_seen atomic claim",
+    "seeded_catalogue": "511 topics (1128 aliases), 25069 active facts (69 verified + 25000 synthetic), 5,000 simulated readers"
+  },
+  "locust_headless_50_users_65s_large_catalogue": {
+    "duration_seconds": 65,
+    "concurrent_users": 50,
+    "requests": 91869,
+    "failures": 0,
+    "rps": 1411.7,
+    "client_p50_ms": 34.0,
+    "client_p95_ms": 55.0,
+    "client_p99_ms": 95.0,
+    "client_max_ms": 210.0
   },
   "locust_headless_50_users_12s": {
-    "requests": 22526,
+    "duration_seconds": 65,
+    "concurrent_users": 50,
+    "requests": 91869,
     "failures": 0,
-    "rps": 1864.2,
-    "client_p50_ms": 26.0,
-    "client_p95_ms": 42.0,
-    "client_p99_ms": 53.0,
-    "client_max_ms": 100.0
+    "rps": 1411.7,
+    "client_p50_ms": 34.0,
+    "client_p95_ms": 55.0,
+    "client_p99_ms": 95.0,
+    "client_max_ms": 210.0
   },
   "concurrent_async_2500_requests_50_concurrency": {
     "total_requests": 2500,
     "concurrency": 50,
     "errors": 0,
-    "achieved_rps": 367.9,
+    "achieved_rps": 381.1,
     "server_measured_latency_ms": {
-      "p50": 0.137,
-      "p95": 0.847,
-      "p99": 11.053,
-      "max": 16.518,
+      "p50": 0.16,
+      "p95": 1.857,
+      "p99": 34.941,
+      "max": 49.104,
       "meets_under_50ms_p99_target": true
     },
     "client_http_roundtrip_ms": {
-      "p50": 87.29,
-      "p95": 400.278,
-      "p99": 578.727
+      "p50": 86.647,
+      "p95": 379.907,
+      "p99": 585.144
     },
     "server_latency_by_query_type": {
       "hit": {
         "count": 1250,
-        "server_p50_ms": 0.139,
-        "server_p95_ms": 0.985,
-        "server_p99_ms": 10.889
+        "server_p50_ms": 0.16,
+        "server_p95_ms": 1.636,
+        "server_p99_ms": 37.66
       },
       "typo": {
         "count": 500,
-        "server_p50_ms": 0.151,
-        "server_p95_ms": 1.957,
-        "server_p99_ms": 11.053
+        "server_p50_ms": 0.174,
+        "server_p95_ms": 1.949,
+        "server_p99_ms": 30.388
       },
       "ambig": {
         "count": 500,
-        "server_p50_ms": 0.143,
-        "server_p95_ms": 0.882,
-        "server_p99_ms": 11.912
+        "server_p50_ms": 0.162,
+        "server_p95_ms": 2.727,
+        "server_p99_ms": 29.38
       },
       "miss": {
         "count": 250,
-        "server_p50_ms": 0.012,
-        "server_p95_ms": 0.026,
-        "server_p99_ms": 0.034
+        "server_p50_ms": 0.081,
+        "server_p95_ms": 1.857,
+        "server_p99_ms": 29.341
       }
+    }
+  },
+  "live_deployed_url_light_probe": {
+    "target_url": "https://adiiva-verified-fun-facts.onrender.com",
+    "requests": 30,
+    "errors": 0,
+    "note": "Render Free (Virginia) + Turso Cloud SQLite over HTTP/2; client RTT includes WAN transit to US-East.",
+    "server_measured_latency_ms": {
+      "p50": 21.272,
+      "p95": 39.326,
+      "p99": 44.849,
+      "max": 44.849
+    },
+    "client_https_roundtrip_ms": {
+      "p50": 323.687,
+      "p95": 448.86,
+      "p99": 844.93,
+      "max": 844.93
     }
   }
 }

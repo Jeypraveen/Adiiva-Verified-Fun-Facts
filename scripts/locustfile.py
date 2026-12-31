@@ -48,10 +48,10 @@ SENSES = [None, "planet", "element", "mythology"]
 class CatalogueReaderUser(HttpUser):
     """Zero-wait reader client measuring steady-state server throughput and p99 latency."""
 
-    @task(5)
+    @task(4)
     def fetch_exact_or_synonym(self) -> None:
         q = random.choice(EXACT_AND_SYNONYM_QUERIES)
-        rid = f"locust_reader_{random.randint(1, 3000)}"
+        rid = f"locust_reader_{random.randint(1, 5000)}"
         self.client.get(
             "/fetch",
             params={
@@ -62,6 +62,16 @@ class CatalogueReaderUser(HttpUser):
                 "limit": 3,
             },
             name="/fetch [exact/synonym]",
+        )
+
+    @task(2)
+    def fetch_large_catalogue_topic(self) -> None:
+        q = f"animal{random.randint(0, 499):06d}"
+        rid = f"locust_reader_{random.randint(1, 5000)}"
+        self.client.get(
+            "/fetch",
+            params={"topic": q, "reader_id": rid, "limit": 3},
+            name="/fetch [large-catalogue]",
         )
 
     @task(2)

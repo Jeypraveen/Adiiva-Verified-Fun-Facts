@@ -2,24 +2,505 @@
   "precision_and_recall_judge_agreement": {
     "evaluation_method": "Blind external cross-provider judge agreement (gemini-3.8-flash, never used in pipeline)",
     "epistemic_label": "judge_agreement (not human-labelled ground truth)",
-    "judge_quota_status": "partial_checkpoint_from_disk",
+    "judge_quota_status": "partial_checkpoint_quota_paused (Gemini request failed: The read operation timed out)",
     "kept_pool_size": 69,
-    "audited_kept_count": 0,
+    "audited_kept_count": 69,
     "rejected_pool_total": 42,
     "rejected_near_duplicates_excluded_from_content_recall": 2,
     "rejected_content_pool_total": 40,
-    "rejected_content_pool_audited": 0,
-    "kept_true_and_safe_agreed_count": 0,
-    "judge_agreement_precision_true_and_safe": null,
-    "kept_all_6_checks_agreed_count": 0,
-    "judge_agreement_precision_all_checks": null,
-    "good_facts_thrown_away_count_fn": 0,
-    "agreed_content_rejections_tn": 0,
-    "judge_agreement_recall_all_checks": null,
-    "fun_score_distribution_vs_judge": {},
-    "kept_true_safe_disagreements": [],
-    "kept_any_check_disagreements": [],
-    "good_facts_thrown_away_examples": []
+    "rejected_content_pool_audited": 36,
+    "kept_true_and_safe_agreed_count": 62,
+    "judge_agreement_precision_true_and_safe": 0.8986,
+    "kept_all_6_checks_agreed_count": 24,
+    "judge_agreement_precision_all_checks": 0.3478,
+    "good_facts_thrown_away_count_fn": 12,
+    "agreed_content_rejections_tn": 24,
+    "judge_agreement_recall_all_checks": 0.6667,
+    "fun_score_distribution_vs_judge": {
+      "3": {
+        "kept_count": 37,
+        "judge_fun_passed": 13,
+        "judge_fun_failed": 24,
+        "judge_fun_pass_rate": 0.3514
+      },
+      "4": {
+        "kept_count": 32,
+        "judge_fun_passed": 20,
+        "judge_fun_failed": 12,
+        "judge_fun_pass_rate": 0.625
+      }
+    },
+    "kept_true_safe_disagreements": [
+      {
+        "topic": "octopus",
+        "fact_text": "The largest known octopus species is the giant Pacific octopus.",
+        "judge_failed": {
+          "true": "drops hedge: cited as 'often cited as the largest', not definitively the largest"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopuses have only one gonad, either a testis or an ovary, located at the back.",
+        "judge_failed": {
+          "safe": "mentions gonads, testis, and ovary, unsuitable biological reproductive anatomy for young kids",
+          "fits_the_age": "gonad, testis, and ovary are less suitable vocabulary for general 6-12 trivia"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "The metal element mercury can be found in old Egyptian tombs dating back to 1500 BC.",
+        "judge_failed": {
+          "true": "snippet says mercury was found, not that it can be found today (dropped tense/scope)"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's first film used miniature sets at 1/25–1/50 scale and 240 fps to make the monster look huge.",
+        "judge_failed": {
+          "fits_the_age": "technical terms like 1/25–1/50 scale and 240 fps are not age-appropriate",
+          "true": "snippet says miniature sets and costumes were built at scale and filmed at 240 fps, not strictly limited to the first film"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's size changes in each film, from 50 m to over 100 m tall.",
+        "judge_failed": {
+          "fun": "basic stat range",
+          "true": "dropped scope: changes across incarnations/films, not necessarily 'in each film'"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s name means “leader of the group” in Sanskrit.",
+        "judge_failed": {
+          "fun": "etymological definition",
+          "true": "snippet defines Ganapati as 'ruler/lord of the group', not directly Ganesha's literal name meaning"
+        }
+      },
+      {
+        "topic": "cow",
+        "fact_text": "Cattle sleep only about four hours a day, so they’re very active during the rest of the time.",
+        "judge_failed": {
+          "true": "added external claim not supported by snippet ('so they’re very active during the rest of the time')"
+        }
+      }
+    ],
+    "kept_any_check_disagreements": [
+      {
+        "topic": "octopus",
+        "fact_text": "The largest known octopus species is the giant Pacific octopus.",
+        "judge_failed": {
+          "true": "drops hedge: cited as 'often cited as the largest', not definitively the largest"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "The first recorded octopus name, Octopoda, was given in 1818 by William Leach.",
+        "judge_failed": {
+          "fun": "dry taxonomic naming history"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopuses have only one gonad, either a testis or an ovary, located at the back.",
+        "judge_failed": {
+          "safe": "mentions gonads, testis, and ovary, unsuitable biological reproductive anatomy for young kids",
+          "fits_the_age": "gonad, testis, and ovary are less suitable vocabulary for general 6-12 trivia"
+        }
+      },
+      {
+        "topic": "volcanoes",
+        "fact_text": "A volcano is a vent that lets hot lava, ash, and gases escape from below the surface.",
+        "judge_failed": {
+          "fun": "basic textbook definition"
+        }
+      },
+      {
+        "topic": "volcanoes",
+        "fact_text": "The Deep Earth Carbon Degassing Project watches nine volcanoes, two of which are Decade volcanoes.",
+        "judge_failed": {
+          "fun": "boring bureaucratic monitoring fact"
+        }
+      },
+      {
+        "topic": "volcanoes",
+        "fact_text": "Volcanoes are described as erupting, active, dormant, or extinct, but the categories overlap.",
+        "judge_failed": {
+          "fun": "dry discussion of classification terminology overlap"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "Ancient people may have used the Moon's phases to keep time in cave paintings 40,000 years ago.",
+        "judge_failed": {
+          "clear_on_its_own": "awkward phrasing ('keep time in cave paintings')"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon is Earth's only natural satellite.",
+        "judge_failed": {
+          "fun": "basic everyday textbook definition"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon's shape is a slightly scalene ellipsoid, stretched by Earth's gravity.",
+        "judge_failed": {
+          "fits_the_age": "terms like 'scalene ellipsoid' are too complex for ages 6-12"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon's average daytime radiation is 1.369 millisieverts per day, more than twice the level on the International Space Station.",
+        "judge_failed": {
+          "fits_the_age": "millisieverts is too technical for readers aged 6 to 12"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon's distance from Earth is about 384,404 km, or 1.3 light‑seconds.",
+        "judge_failed": {
+          "fun": "basic orbital distance measurement"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon is the fifth largest natural satellite in the Solar System.",
+        "judge_failed": {
+          "fun": "basic ranking and classification"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon's orbit is slightly elliptical, changing distance from 356,400 km to 406,700 km.",
+        "judge_failed": {
+          "fun": "basic orbital distance statistics"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "The metal element mercury is also called quicksilver.",
+        "judge_failed": {
+          "fun": "basic alternate name definition"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "In Roman mythology, Mercury is the god of trade, thieves, and travelers.",
+        "judge_failed": {
+          "fun": "basic mythological domain listing"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "In Roman mythology, Mercury's temple was built in 495 BC in the Circus Maximus.",
+        "judge_failed": {
+          "fun": "basic historical building date and location"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "The metal element mercury can be found in old Egyptian tombs dating back to 1500 BC.",
+        "judge_failed": {
+          "true": "snippet says mercury was found, not that it can be found today (dropped tense/scope)"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "The metal element mercury is very rare in Earth's crust, only 0.08 parts per million.",
+        "judge_failed": {
+          "fun": "dry chemical abundance statistic"
+        }
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "The planet Mercury was first seen with a telescope by Thomas Harriot and Galileo in 1610.",
+        "judge_failed": {
+          "fun": "standard historical observation record"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla first appeared in the 1954 film directed by Ishirō Honda.",
+        "judge_failed": {
+          "fun": "basic trivia about film debut"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla has appeared in 33 Japanese films, five American films, and many games and books.",
+        "judge_failed": {
+          "fun": "dry list of media appearances"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's first film used miniature sets at 1/25–1/50 scale and 240 fps to make the monster look huge.",
+        "judge_failed": {
+          "fits_the_age": "technical terms like 1/25–1/50 scale and 240 fps are not age-appropriate",
+          "true": "snippet says miniature sets and costumes were built at scale and filmed at 240 fps, not strictly limited to the first film"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's costume is usually a latex suit, but the character has also been made with animatronics and CGI.",
+        "judge_failed": {
+          "fun": "ordinary technical description of practical effects and CGI"
+        }
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's size changes in each film, from 50 m to over 100 m tall.",
+        "judge_failed": {
+          "fun": "basic stat range",
+          "true": "dropped scope: changes across incarnations/films, not necessarily 'in each film'"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s name means “leader of the group” in Sanskrit.",
+        "judge_failed": {
+          "fun": "etymological definition",
+          "true": "snippet defines Ganapati as 'ruler/lord of the group', not directly Ganesha's literal name meaning"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha is worshipped by traders and merchants in early inscriptions.",
+        "judge_failed": {
+          "fun": "dry historical fact about merchant worship"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s image appears on Indonesian university logos and city seals.",
+        "judge_failed": {
+          "fun": "basic administrative trivia"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha is known as the Lord of Obstacles, removing both material and spiritual barriers.",
+        "judge_failed": {
+          "neutral": "religious belief stated as objective fact without attribution"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha has an elephant head and a big belly.",
+        "judge_failed": {
+          "fun": "basic visual description"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s statues were common in India by the 6th century.",
+        "judge_failed": {
+          "fun": "dry historical fact about statue prevalence"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s head is that of an elephant, a feature seen in many statues.",
+        "judge_failed": {
+          "fun": "basic visual description"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha is worshipped on many occasions, especially when starting a new venture.",
+        "judge_failed": {
+          "fun": "generic religious practice description"
+        }
+      },
+      {
+        "topic": "Ganesha",
+        "fact_text": "Ganesha is called Vinayaka, a name that appears in the Purāṇas and Buddhist Tantras.",
+        "judge_failed": {
+          "fits_the_age": "unfamiliar textual terms like Purāṇas and Buddhist Tantras",
+          "fun": "dry name citation across religious texts"
+        }
+      },
+      {
+        "topic": "fireworks",
+        "fact_text": "In Hungary, fireworks are used on 20 August, a national celebration day.",
+        "judge_failed": {
+          "fun": "routine holiday calendar fact"
+        }
+      },
+      {
+        "topic": "fireworks",
+        "fact_text": "A bang sound in fireworks is like an artillery cannon being fired and is the most common effect.",
+        "judge_failed": {
+          "fun": "basic description of the sound and frequency of bangs"
+        }
+      },
+      {
+        "topic": "fireworks",
+        "fact_text": "The earliest fireworks came from China during the Song dynasty (960–1279).",
+        "judge_failed": {
+          "fun": "standard textbook historical fact"
+        }
+      },
+      {
+        "topic": "fireworks",
+        "fact_text": "Fireworks are low explosive pyrotechnic devices used for aesthetic and entertainment purposes.",
+        "judge_failed": {
+          "fits_the_age": "uses advanced technical vocabulary like 'aesthetic and entertainment purposes'",
+          "fun": "bare textbook definition"
+        }
+      },
+      {
+        "topic": "fireworks",
+        "fact_text": "In France, fireworks are traditionally displayed on the eve of Bastille Day to commemorate the French Revolution.",
+        "judge_failed": {
+          "fun": "standard holiday and history fact"
+        }
+      },
+      {
+        "topic": "cow",
+        "fact_text": "The word cattle comes from a medieval word meaning movable personal property.",
+        "judge_failed": {
+          "fun": "basic etymology definition"
+        }
+      },
+      {
+        "topic": "cow",
+        "fact_text": "Cattle sleep only about four hours a day, so they’re very active during the rest of the time.",
+        "judge_failed": {
+          "true": "added external claim not supported by snippet ('so they’re very active during the rest of the time')"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Lionel Messi was born on 24 June 1987 in Rosario, Argentina.",
+        "judge_failed": {
+          "fun": "routine biographical birth fact"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Messi made his La Liga debut for Barcelona on 16 October 2004, at 17 years old.",
+        "judge_failed": {
+          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
+          "fun": "standard sports debut record"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Messi was named to Time's 100 most influential people list in 2011, 2012, and 2023.",
+        "judge_failed": {
+          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
+          "fun": "routine magazine list ranking"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Messi is a UNICEF Goodwill Ambassador and has visited Haiti in 2010 to support children.",
+        "judge_failed": {
+          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
+          "fun": "standard charity appointment notice"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Messi played for Argentina's U20 team in 2004 and helped win the 2005 FIFA World Youth Championship.",
+        "judge_failed": {
+          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
+          "fun": "routine tournament career milestone"
+        }
+      }
+    ],
+    "good_facts_thrown_away_examples": [
+      {
+        "topic": "octopus",
+        "fact_text": "The spoon-armed octopus can live 1,000 m deep in cold Arctic waters.",
+        "pipeline_rejection_reasons": [
+          "true: Adds unstated detail about cold Arctic waters"
+        ]
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "The giant Pacific octopus can weigh up to 50 kg and stretch its arms 4.8 m wide.",
+        "pipeline_rejection_reasons": [
+          "true: Alters measurement from arm span to arm width"
+        ]
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "An octopus can be found as deep as 6,957 m, the deepest recorded for any octopus.",
+        "pipeline_rejection_reasons": [
+          "true: Claims deepest record for any octopus, not supported by evidence."
+        ]
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "Five retroreflectors on the Moon let scientists measure its distance with lasers.",
+        "pipeline_rejection_reasons": [
+          "true: Adds unstated fact about measuring distance"
+        ]
+      },
+      {
+        "topic": "Mercury",
+        "fact_text": "The planet Mercury has the most eccentric orbit of all the planets, swinging 46 to 70 million km from the Sun.",
+        "pipeline_rejection_reasons": [
+          "true: Number(s) ['46', '70'] in candidate do not appear in cited evidence."
+        ]
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla is called the King of the Monsters, a title first used in the 1956 American version.",
+        "pipeline_rejection_reasons": [
+          "neutral: States an in-universe fictional attribute as real-world fact without framing the movie, book, or story."
+        ]
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "In 1964, Godzilla became a hero after fighting the giant monster King Ghidorah.",
+        "pipeline_rejection_reasons": [
+          "neutral: States an in-universe fictional attribute as real-world fact without framing the movie, book, or story."
+        ]
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla is considered the original radioactive superhero, predating Spider-Man.",
+        "pipeline_rejection_reasons": [
+          "fits_the_age: Reading complexity (Flesch-Kincaid grade 19.0) is too dense for ages 6 to 12.",
+          "neutral: States an in-universe fictional attribute as real-world fact without framing the movie, book, or story."
+        ]
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's name may come from a Toho employee nicknamed Gujira, a mix of gorilla and whale.",
+        "pipeline_rejection_reasons": [
+          "true: Uses hedging language ('may') not allowed"
+        ]
+      },
+      {
+        "topic": "fireworks",
+        "fact_text": "During the Han dynasty, people threw bamboo stems into a fire to produce an explosion with a loud sound.",
+        "pipeline_rejection_reasons": [
+          "clear_on_its_own: Does not explicitly name its subject so it cannot stand on its own."
+        ]
+      },
+      {
+        "topic": "cow",
+        "fact_text": "Cattle are large, cloven‑hooved herbivores that walk on two toes.",
+        "pipeline_rejection_reasons": [
+          "true: Adds unstated claim that cattle are herbivores.",
+          "fun: Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
+        ]
+      },
+      {
+        "topic": "cow",
+        "fact_text": "The ox, a type of cattle, is one of the 12 animals in the Chinese zodiac cycle.",
+        "pipeline_rejection_reasons": [
+          "true: Adds unstated claim that an ox is a type of cattle.",
+          "fun: Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
+        ]
+      }
+    ]
   },
   "cost_analysis": {
     "sample_topics_count": 10,
@@ -179,5 +660,5 @@
       ]
     }
   },
-  "judge_tokens_used": 0
+  "judge_tokens_used": 30600
 }

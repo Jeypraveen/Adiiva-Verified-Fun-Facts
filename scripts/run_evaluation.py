@@ -85,7 +85,7 @@ def evaluate_precision_and_recall_via_judge(
                 llm=llm,
                 ledger=ledger,
                 checkpoint_path=ckpt,
-                batch_size=14,
+                batch_size=18,
                 context_by_key=sense_context_cache,
             )
             audit_pool_with_batch_resume(
@@ -93,7 +93,7 @@ def evaluate_precision_and_recall_via_judge(
                 llm=llm,
                 ledger=ledger,
                 checkpoint_path=ckpt,
-                batch_size=14,
+                batch_size=18,
                 context_by_key=sense_context_cache,
             )
         except RuntimeError as exc:

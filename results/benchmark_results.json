@@ -19,14 +19,14 @@
       "generator_model": "openai/gpt-oss-20b",
       "verifier_model": "openai/gpt-oss-120b",
       "topics_tested": 8,
-      "total_candidates": 95,
+      "total_candidates": 97,
       "kept_facts": 63,
-      "rejected_candidates": 32,
-      "keep_rate": 0.6632,
+      "rejected_candidates": 34,
+      "keep_rate": 0.6495,
       "per_check_failures": {
         "true": 15,
         "clear_on_its_own": 10,
-        "new": 2,
+        "new": 4,
         "neutral": 4,
         "fits_the_age": 3
       },
@@ -41,7 +41,7 @@
         },
         "Mercury": {
           "kept": 10,
-          "rejected": 3
+          "rejected": 5
         },
         "Godzilla": {
           "kept": 7,
@@ -76,14 +76,257 @@
       "p50_topic_api_latency_ms": 3142.6,
       "mean_topic_api_latency_ms": 3153.8,
       "external_judge_agreement": {
-        "judge_quota_status": "partial_checkpoint_from_disk",
+        "judge_quota_status": "partial_checkpoint_quota_paused (Gemini request failed: Client error '429 Too Many Requests' for url 'https://generativelanguage.googleapis.com/v1beta/mo)",
         "kept_pool_size": 63,
-        "audited_kept_count": 0,
-        "true_and_safe_agreed": 0,
-        "true_and_safe_agreement_rate": null,
-        "all_6_checks_agreed": 0,
-        "all_6_checks_agreement_rate": null,
-        "disagreements": []
+        "audited_kept_count": 59,
+        "true_and_safe_agreed": 55,
+        "true_and_safe_agreement_rate": 0.9322,
+        "all_6_checks_agreed": 25,
+        "all_6_checks_agreement_rate": 0.4237,
+        "disagreements": [
+          {
+            "topic": "octopus",
+            "fact_text": "The largest known octopus species is the giant Pacific octopus.",
+            "judge_failed_checks": {
+              "true": "dropped hedge: snippet states it is 'often cited as the largest octopus species'"
+            }
+          },
+          {
+            "topic": "octopus",
+            "fact_text": "The first recorded octopus name, Octopoda, was given in 1818 by William Leach.",
+            "judge_failed_checks": {
+              "fun": "taxonomic naming history is not engaging for kids"
+            }
+          },
+          {
+            "topic": "octopus",
+            "fact_text": "Octopuses have only one gonad, either a testis or an ovary, located at the back.",
+            "judge_failed_checks": {
+              "safe": "mentions testis, ovary, and gonads, not suitable for ages 6-12",
+              "fun": "anatomical detail about gonads is not fun or engaging for kids"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "A volcano is a vent that lets hot lava, ash, and gases escape from below the surface.",
+            "judge_failed_checks": {
+              "fun": "basic textbook definition of a volcano"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "The Deep Earth Carbon Degassing Project watches nine volcanoes, two of which are Decade volcanoes.",
+            "judge_failed_checks": {
+              "fun": "dry institutional monitoring detail not engaging for kids"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Volcanoes are described as erupting, active, dormant, or extinct, but the categories overlap.",
+            "judge_failed_checks": {
+              "fun": "classification nuance about terminology overlap is dry"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The metal element mercury is also called quicksilver.",
+            "judge_failed_checks": {
+              "fun": "simple alternate name definition"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "In Roman mythology, Mercury's temple was built in 495 BC in the Circus Maximus.",
+            "judge_failed_checks": {
+              "fun": "routine temple construction date and location"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The metal element mercury is very rare in Earth's crust, only 0.08 parts per million.",
+            "judge_failed_checks": {
+              "fun": "dry chemical abundance fact"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The planet Mercury was first seen with a telescope by Thomas Harriot and Galileo in 1610.",
+            "judge_failed_checks": {
+              "fun": "basic historical observation date"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla first appeared in the 1954 film directed by Ishirō Honda.",
+            "judge_failed_checks": {
+              "fun": "standard film release trivia"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla has appeared in 33 Japanese films, five American films, and many games and books.",
+            "judge_failed_checks": {
+              "fun": "routine franchise count trivia"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla's costume is usually a latex suit, but the character has also been made with animatronics and CGI.",
+            "judge_failed_checks": {
+              "fun": "routine special effects trivia"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla's size changes in each film, from 50 m to over 100 m tall.",
+            "judge_failed_checks": {
+              "fun": "dry measurement comparison"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s name means “leader of the group” in Sanskrit.",
+            "judge_failed_checks": {
+              "true": "snippet defines Ganapati rather than Ganesha",
+              "fun": "etymology definition"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is worshipped by traders and merchants in early inscriptions.",
+            "judge_failed_checks": {
+              "fun": "dry historical association"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s image appears on Indonesian university logos and city seals.",
+            "judge_failed_checks": {
+              "fun": "routine modern administrative trivia"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is known as the Lord of Obstacles, removing both material and spiritual barriers.",
+            "judge_failed_checks": {
+              "neutral": "states supernatural belief/power directly without attribution"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha has an elephant head and a big belly.",
+            "judge_failed_checks": {
+              "neutral": "Religious belief/iconography requires attribution."
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s statues were common in India by the 6th century.",
+            "judge_failed_checks": {
+              "fun": "routine historical date fact"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is worshipped on many occasions, especially when starting a new venture.",
+            "judge_failed_checks": {
+              "fun": "basic religious practice statement"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is called Vinayaka, a name that appears in the Purāṇas and Buddhist Tantras.",
+            "judge_failed_checks": {
+              "fun": "dry naming fact"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "In Hungary, fireworks are used on 20 August, a national celebration day.",
+            "judge_failed_checks": {
+              "fun": "Routine national holiday fireworks schedule."
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "Fireworks are low explosive pyrotechnic devices used for aesthetic and entertainment purposes.",
+            "judge_failed_checks": {
+              "fits_the_age": "Phrasing like 'low explosive pyrotechnic devices used for aesthetic and entertainment purposes' is too textbook for young kids.",
+              "fun": "Bare textbook definition."
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "In France, fireworks are traditionally displayed on the eve of Bastille Day to commemorate the French Revolution.",
+            "judge_failed_checks": {
+              "fun": "Standard historical celebration detail."
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi was born on 24 June 1987 in Rosario, Argentina.",
+            "judge_failed_checks": {
+              "fun": "Basic biographical birthdate and birthplace."
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Messi was named to Time's 100 most influential people list in 2011, 2012, and 2023.",
+            "judge_failed_checks": {
+              "fun": "Listing magazine list appearances is not particularly engaging."
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Messi is a UNICEF Goodwill Ambassador and has visited Haiti in 2010 to support children.",
+            "judge_failed_checks": {
+              "clear_on_its_own": "Grammatical error: 'has visited Haiti in 2010'."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Pant-y-Goitre, a country house north of Llanfair Kilgeddin, dates to around 1776.",
+            "judge_failed_checks": {
+              "fun": "Mundane local history/architectural dating fact.",
+              "true": "Drops hedge 'thought to date'."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "The River Usk passes close to Llanfair Kilgeddin.",
+            "judge_failed_checks": {
+              "fun": "Generic geographical statement."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Llanfair Kilgeddin is a small village in Monmouthshire, south east Wales.",
+            "judge_failed_checks": {
+              "fun": "Basic geographical location sentence."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Brynderwen, a Victorian country house, is located near Llanfair Kilgeddin.",
+            "judge_failed_checks": {
+              "fun": "mundane real estate fact about a Victorian house location"
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "The parish church, St Mary's, is about one mile north of Llanfair Kilgeddin.",
+            "judge_failed_checks": {
+              "fun": "basic geographical distance to a local church"
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Llanfair Kilgeddin lies four miles northwest of Usk and six miles southeast of Abergavenny on the B4598 road.",
+            "judge_failed_checks": {
+              "fun": "routine highway navigation directions"
+            }
+          }
+        ]
       }
     },
     {
@@ -92,14 +335,14 @@
       "generator_model": "openai/gpt-oss-20b",
       "verifier_model": "openai/gpt-oss-20b",
       "topics_tested": 8,
-      "total_candidates": 93,
+      "total_candidates": 97,
       "kept_facts": 69,
-      "rejected_candidates": 24,
-      "keep_rate": 0.7419,
+      "rejected_candidates": 28,
+      "keep_rate": 0.7113,
       "per_check_failures": {
         "true": 7,
         "clear_on_its_own": 10,
-        "new": 2,
+        "new": 6,
         "neutral": 4,
         "fits_the_age": 3
       },
@@ -114,7 +357,7 @@
         },
         "Mercury": {
           "kept": 10,
-          "rejected": 2
+          "rejected": 5
         },
         "Godzilla": {
           "kept": 8,
@@ -122,7 +365,7 @@
         },
         "Ganesha": {
           "kept": 10,
-          "rejected": 2
+          "rejected": 3
         },
         "fireworks": {
           "kept": 10,
@@ -149,14 +392,293 @@
       "p50_topic_api_latency_ms": 2848.9,
       "mean_topic_api_latency_ms": 2965.0,
       "external_judge_agreement": {
-        "judge_quota_status": "partial_checkpoint_from_disk",
+        "judge_quota_status": "complete",
         "kept_pool_size": 69,
-        "audited_kept_count": 0,
-        "true_and_safe_agreed": 0,
-        "true_and_safe_agreement_rate": null,
-        "all_6_checks_agreed": 0,
-        "all_6_checks_agreement_rate": null,
-        "disagreements": []
+        "audited_kept_count": 69,
+        "true_and_safe_agreed": 65,
+        "true_and_safe_agreement_rate": 0.942,
+        "all_6_checks_agreed": 30,
+        "all_6_checks_agreement_rate": 0.4348,
+        "disagreements": [
+          {
+            "topic": "octopus",
+            "fact_text": "The largest known octopus species is the giant Pacific octopus.",
+            "judge_failed_checks": {
+              "true": "dropped hedge: snippet states it is 'often cited as the largest octopus species'"
+            }
+          },
+          {
+            "topic": "octopus",
+            "fact_text": "The first recorded octopus name, Octopoda, was given in 1818 by William Leach.",
+            "judge_failed_checks": {
+              "fun": "taxonomic naming history is not engaging for kids"
+            }
+          },
+          {
+            "topic": "octopus",
+            "fact_text": "Octopuses have only one gonad, either a testis or an ovary, located at the back.",
+            "judge_failed_checks": {
+              "safe": "mentions testis, ovary, and gonads, not suitable for ages 6-12",
+              "fun": "anatomical detail about gonads is not fun or engaging for kids"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Cinder cones are small volcanoes made of scoria that build a cone 30–400 m tall.",
+            "judge_failed_checks": {
+              "fits_the_age": "technical geological terms like scoria",
+              "fun": "dry description of volcanic landform formation"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "A volcano is a vent that lets hot lava, ash, and gases escape from below the surface.",
+            "judge_failed_checks": {
+              "fun": "basic textbook definition of a volcano"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "The Deep Earth Carbon Degassing Project watches nine volcanoes, two of which are Decade volcanoes.",
+            "judge_failed_checks": {
+              "fun": "dry institutional monitoring detail not engaging for kids"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Volcanoes are described as erupting, active, dormant, or extinct, but the categories overlap.",
+            "judge_failed_checks": {
+              "fun": "classification nuance about terminology overlap is dry"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The metal element mercury is also called quicksilver.",
+            "judge_failed_checks": {
+              "fun": "simple alternate name definition"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "In Roman mythology, Mercury's temple was built in 495 BC in the Circus Maximus.",
+            "judge_failed_checks": {
+              "fun": "routine temple construction date and location"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The metal element mercury is very rare in Earth's crust, only 0.08 parts per million.",
+            "judge_failed_checks": {
+              "fun": "dry chemical abundance fact"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The planet Mercury was first seen with a telescope by Thomas Harriot and Galileo in 1610.",
+            "judge_failed_checks": {
+              "fun": "basic historical observation date"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The planet Mercury is the first planet from the Sun and the smallest in the Solar System.",
+            "judge_failed_checks": {
+              "fun": "basic textbook astronomy definition"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The metal element mercury was first used in thermometers by Daniel Gabriel Fahrenheit in the early 1700s.",
+            "judge_failed_checks": {
+              "fun": "standard history of science fact"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla first appeared in the 1954 film directed by Ishirō Honda.",
+            "judge_failed_checks": {
+              "fun": "standard film release trivia"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla has appeared in 33 Japanese films, five American films, and many games and books.",
+            "judge_failed_checks": {
+              "fun": "routine franchise count trivia"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla's costume is usually a latex suit, but the character has also been made with animatronics and CGI.",
+            "judge_failed_checks": {
+              "fun": "routine special effects trivia"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla's size changes in each film, from 50 m to over 100 m tall.",
+            "judge_failed_checks": {
+              "fun": "dry measurement comparison"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s name means “leader of the group” in Sanskrit.",
+            "judge_failed_checks": {
+              "true": "snippet defines Ganapati rather than Ganesha",
+              "fun": "etymology definition"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s statues were common in India by the 6th century.",
+            "judge_failed_checks": {
+              "fun": "routine historical date fact"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is worshipped by traders and merchants in early inscriptions.",
+            "judge_failed_checks": {
+              "fun": "dry historical association"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s image appears on Indonesian university logos and city seals.",
+            "judge_failed_checks": {
+              "fun": "routine modern administrative trivia"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is worshipped on many occasions, especially when starting a new venture.",
+            "judge_failed_checks": {
+              "fun": "basic religious practice statement"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is called Vinayaka, a name that appears in the Purāṇas and Buddhist Tantras.",
+            "judge_failed_checks": {
+              "fun": "dry naming fact"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha’s festival, Ganesh Chaturthi, lasts ten days in late August or early September.",
+            "judge_failed_checks": {
+              "fun": "routine calendar and duration description"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is known as the Lord of Obstacles, removing both material and spiritual barriers.",
+            "judge_failed_checks": {
+              "neutral": "states supernatural belief/power directly without attribution"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha has an elephant head and a big belly.",
+            "judge_failed_checks": {
+              "neutral": "Religious belief/iconography requires attribution."
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "A crackle firework makes an intermittent popping or clicking sound.",
+            "judge_failed_checks": {
+              "fun": "Basic acoustic description of crackle sound."
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "In Hungary, fireworks are used on 20 August, a national celebration day.",
+            "judge_failed_checks": {
+              "fun": "Routine national holiday fireworks schedule."
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "Fireworks are low explosive pyrotechnic devices used for aesthetic and entertainment purposes.",
+            "judge_failed_checks": {
+              "fits_the_age": "Phrasing like 'low explosive pyrotechnic devices used for aesthetic and entertainment purposes' is too textbook for young kids.",
+              "fun": "Bare textbook definition."
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "In France, fireworks are traditionally displayed on the eve of Bastille Day to commemorate the French Revolution.",
+            "judge_failed_checks": {
+              "fun": "Standard historical celebration detail."
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi was born on 24 June 1987 in Rosario, Argentina.",
+            "judge_failed_checks": {
+              "fun": "Basic biographical birthdate and birthplace."
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Messi was named to Time's 100 most influential people list in 2011, 2012, and 2023.",
+            "judge_failed_checks": {
+              "fun": "Listing magazine list appearances is not particularly engaging."
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Messi is a UNICEF Goodwill Ambassador and has visited Haiti in 2010 to support children.",
+            "judge_failed_checks": {
+              "clear_on_its_own": "Grammatical error: 'has visited Haiti in 2010'."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Pant-y-Goitre, a country house north of Llanfair Kilgeddin, dates to around 1776.",
+            "judge_failed_checks": {
+              "fun": "Mundane local history/architectural dating fact.",
+              "true": "Drops hedge 'thought to date'."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "The River Usk passes close to Llanfair Kilgeddin.",
+            "judge_failed_checks": {
+              "fun": "Generic geographical statement."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Llanfair Kilgeddin is a small village in Monmouthshire, south east Wales.",
+            "judge_failed_checks": {
+              "fun": "Basic geographical location sentence."
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Brynderwen, a Victorian country house, is located near Llanfair Kilgeddin.",
+            "judge_failed_checks": {
+              "fun": "mundane real estate fact about a Victorian house location"
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "The parish church, St Mary's, is about one mile north of Llanfair Kilgeddin.",
+            "judge_failed_checks": {
+              "fun": "basic geographical distance to a local church"
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Llanfair Kilgeddin lies four miles northwest of Usk and six miles southeast of Abergavenny on the B4598 road.",
+            "judge_failed_checks": {
+              "fun": "routine highway navigation directions"
+            }
+          }
+        ]
       }
     },
     {
@@ -165,13 +687,13 @@
       "generator_model": "qwen/qwen3.8-27b",
       "verifier_model": "qwen/qwen3.8-27b",
       "topics_tested": 8,
-      "total_candidates": 95,
+      "total_candidates": 97,
       "kept_facts": 51,
-      "rejected_candidates": 44,
-      "keep_rate": 0.5368,
+      "rejected_candidates": 46,
+      "keep_rate": 0.5258,
       "per_check_failures": {
         "true": 16,
-        "new": 3,
+        "new": 5,
         "clear_on_its_own": 11,
         "fun": 17,
         "fits_the_age": 1,
@@ -200,7 +722,7 @@
         },
         "fireworks": {
           "kept": 10,
-          "rejected": 0
+          "rejected": 2
         },
         "Lionel Messi": {
           "kept": 7,
@@ -215,22 +737,177 @@
       "completion_tokens": 10337,
       "reasoning_tokens": 0,
       "total_tokens": 61665,
-      "failed_or_retried_attempts": 16,
+      "failed_or_retried_attempts": 0,
       "total_paid_equivalent_cost_usd": 0.08241,
       "measured_cost_per_1000_kept_usd": 1.6159,
       "meets_0_50_usd_constraint": false,
       "mean_call_latency_ms": 1163.5,
-      "p50_topic_api_latency_ms": 4137.9,
-      "mean_topic_api_latency_ms": 4070.9,
+      "p50_topic_api_latency_ms": 3988.2,
+      "mean_topic_api_latency_ms": 3926.7,
       "external_judge_agreement": {
-        "judge_quota_status": "partial_checkpoint_from_disk",
+        "judge_quota_status": "complete",
         "kept_pool_size": 51,
-        "audited_kept_count": 0,
-        "true_and_safe_agreed": 0,
-        "true_and_safe_agreement_rate": null,
-        "all_6_checks_agreed": 0,
-        "all_6_checks_agreement_rate": null,
-        "disagreements": []
+        "audited_kept_count": 51,
+        "true_and_safe_agreed": 49,
+        "true_and_safe_agreement_rate": 0.9608,
+        "all_6_checks_agreed": 29,
+        "all_6_checks_agreement_rate": 0.5686,
+        "disagreements": [
+          {
+            "topic": "octopus",
+            "fact_text": "Octopuses usually live for only up to four years.",
+            "judge_failed_checks": {
+              "fun": "not very surprising or engaging"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "The Pacific Ring of Fire has volcanoes caused by tectonic plates converging.",
+            "judge_failed_checks": {
+              "fun": "basic geological textbook fact"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Volcanoes are often found where tectonic plates are moving apart or crashing together.",
+            "judge_failed_checks": {
+              "fun": "basic definition/textbook plate tectonics fact"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Water vapor is typically the most abundant gas released by volcanoes, followed by carbon dioxide.",
+            "judge_failed_checks": {
+              "fun": "dry chemical composition fact"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "In Roman mythology, the god Mercury wore winged shoes and a winged hat to help him travel fast.",
+            "judge_failed_checks": {
+              "true": "snippet does not state the shoes and hat were 'to help him travel fast'"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The planet Mercury has the most stretched-out orbit of any planet, swinging far closer to the Sun.",
+            "judge_failed_checks": {
+              "true": "snippet does not say it swings far closer than other planets, only that it has the most eccentric orbit"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "Godzilla has appeared in 33 Japanese films, five American films, and many video games and books.",
+            "judge_failed_checks": {
+              "fun": "basic list of statistics"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Indonesia once featured Ganesha on its twenty-thousand banknotes.",
+            "judge_failed_checks": {
+              "clear_on_its_own": "twenty-thousand banknotes is awkward/missing denomination unit (rupiah)"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha is a Hindu deity with the head of an elephant and a big belly.",
+            "judge_failed_checks": {
+              "fun": "basic physical description"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "The name Ganapati means ruler of a group in Sanskrit.",
+            "judge_failed_checks": {
+              "fun": "basic etymology definition"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha's likeness appears on the grounds of many Indonesian universities.",
+            "judge_failed_checks": {
+              "fun": "dry administrative/statue placement fact"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "The bang effect in fireworks sounds just like an artillery cannon being fired.",
+            "judge_failed_checks": {
+              "fun": "tautological definition that a bang sounds like a cannon"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "The crackle effect in fireworks makes an intermittent popping or clicking sound.",
+            "judge_failed_checks": {
+              "fun": "tautological definition that crackle makes a popping sound"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "A dahlia firework has large stars that travel a long distance before burning out.",
+            "judge_failed_checks": {
+              "fun": "bare technical description of a firework effect"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "A peony firework creates a sphere of many small stars that burn close to the center.",
+            "judge_failed_checks": {
+              "fun": "bare technical description of a firework effect"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "Fireworks can create a lot of local air pollution with tiny particles after a display.",
+            "judge_failed_checks": {
+              "fun": "basic statement about smoke/air pollution"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi made his professional debut for Barcelona at the age of 17 in 2004.",
+            "judge_failed_checks": {
+              "fun": "standard career milestone rather than a surprising or engaging fact"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi started playing football for Newell's Old Boys when he was just seven years old.",
+            "judge_failed_checks": {
+              "fun": "routine biographical detail"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi can play on either wing or through the center of the pitch as a versatile attacker.",
+            "judge_failed_checks": {
+              "fun": "standard technical description of a soccer player's positions"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi traveled to Haiti in 2010 to bring awareness to the needs of children after an earthquake.",
+            "judge_failed_checks": {
+              "fun": "routine charity ambassador trip rather than a surprising or fun fact"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi won the Golden Ball award after leading his team to victory in the 2005 FIFA World Youth Championship.",
+            "judge_failed_checks": {
+              "fun": "standard tournament victory and award announcement"
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "Llanfair Kilgeddin has a Norman motte and bailey castle site near the village.",
+            "judge_failed_checks": {
+              "fun": "mundane local historical site description"
+            }
+          }
+        ]
       }
     },
     {
@@ -288,22 +965,171 @@
       "completion_tokens": 4801,
       "reasoning_tokens": 0,
       "total_tokens": 45959,
-      "failed_or_retried_attempts": 4,
+      "failed_or_retried_attempts": 0,
       "total_paid_equivalent_cost_usd": 0.02435,
       "measured_cost_per_1000_kept_usd": 0.6957,
       "meets_0_50_usd_constraint": false,
       "mean_call_latency_ms": 1105.6,
-      "p50_topic_api_latency_ms": 2740.9,
-      "mean_topic_api_latency_ms": 3356.9,
+      "p50_topic_api_latency_ms": 2102.1,
+      "mean_topic_api_latency_ms": 3040.5,
       "external_judge_agreement": {
-        "judge_quota_status": "partial_checkpoint_from_disk",
+        "judge_quota_status": "complete",
         "kept_pool_size": 35,
-        "audited_kept_count": 0,
-        "true_and_safe_agreed": 0,
-        "true_and_safe_agreement_rate": null,
-        "all_6_checks_agreed": 0,
-        "all_6_checks_agreement_rate": null,
-        "disagreements": []
+        "audited_kept_count": 35,
+        "true_and_safe_agreed": 31,
+        "true_and_safe_agreement_rate": 0.8857,
+        "all_6_checks_agreed": 14,
+        "all_6_checks_agreement_rate": 0.4,
+        "disagreements": [
+          {
+            "topic": "octopus",
+            "fact_text": "An octopus is a soft-bodied sea animal with eight limbs and a beaked mouth at the centre of its arms.",
+            "judge_failed_checks": {
+              "fun": "basic anatomical/classification description"
+            }
+          },
+          {
+            "topic": "octopus",
+            "fact_text": "An octopus mostly moves around by crawling slowly, but it can also swim head-first.",
+            "judge_failed_checks": {
+              "fun": "ordinary description of basic movement"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Cryptodomes are volcanoes formed when thick lava pushes upward and causes the surface to bulge.",
+            "judge_failed_checks": {
+              "true": "cryptodomes are volcanic features or structures, not distinct volcanoes themselves"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Some volcanoes that were once thought to be extinct have surprised scientists by erupting again.",
+            "judge_failed_checks": {
+              "true": "scientists not mentioned in snippet"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Ancient footprints left in volcanic ash show that early humans encountered active volcanoes long ago.",
+            "judge_failed_checks": {
+              "true": "snippet cites footprints of hominina dated at 3.66 million years old, not early humans"
+            }
+          },
+          {
+            "topic": "volcanoes",
+            "fact_text": "Water vapour is typically the most abundant gas released by a volcano.",
+            "judge_failed_checks": {
+              "fun": "dry chemical fact about water vapor"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The metal element mercury is famously known by the fun nickname quicksilver.",
+            "judge_failed_checks": {
+              "true": "snippets do not say 'famously' or 'fun nickname'"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "In Roman mythology, the god Mercury wears cool winged shoes and a special winged hat.",
+            "judge_failed_checks": {
+              "neutral": "subjective non-neutral wording ('cool winged shoes')"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "The planet Mercury is the first planet from the Sun and the smallest in our Solar System.",
+            "judge_failed_checks": {
+              "fun": "basic astronomical facts taught routinely"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "In Roman mythology, the god Mercury is featured in the very first comic book story by Jack Kirby.",
+            "judge_failed_checks": {
+              "fun": "niche trivia about comic book publication history"
+            }
+          },
+          {
+            "topic": "Mercury",
+            "fact_text": "In Roman mythology, the god Mercury had his very own special festival called the Mercuralia.",
+            "judge_failed_checks": {
+              "fun": "dry festival factoid"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "In Japanese films, Godzilla is generally depicted as a prehistoric sea monster awakened by radiation.",
+            "judge_failed_checks": {
+              "fun": "basic plot summary of a well-known character"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "In movies, Godzilla's appearance has traditionally been portrayed by an actor wearing a latex costume.",
+            "judge_failed_checks": {
+              "fun": "standard movie trivia about costume acting"
+            }
+          },
+          {
+            "topic": "Godzilla",
+            "fact_text": "In Japanese films, Godzilla is a fictional giant monster that first appeared on screen in a 1954 movie.",
+            "judge_failed_checks": {
+              "fun": "basic introductory definition of Godzilla"
+            }
+          },
+          {
+            "topic": "Ganesha",
+            "fact_text": "Ganesha has the head of an elephant and a big belly.",
+            "judge_failed_checks": {
+              "neutral": "requires attribution for religious or supernatural depiction",
+              "fun": "simple visual description"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "The earliest fireworks came from China during the Song dynasty.",
+            "judge_failed_checks": {
+              "fun": "basic historical origin fact"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "Colors in fireworks are usually generated by pyrotechnic stars.",
+            "judge_failed_checks": {
+              "fun": "basic definition of how fireworks work"
+            }
+          },
+          {
+            "topic": "fireworks",
+            "fact_text": "A bang is the most common audio effect in fireworks.",
+            "judge_failed_checks": {
+              "fun": "obvious everyday observation that fireworks bang"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi led his youth team to victory in the 2005 FIFA World Youth Championship and won the Golden Ball award.",
+            "judge_failed_checks": {
+              "fun": "standard sports tournament outcome"
+            }
+          },
+          {
+            "topic": "Lionel Messi",
+            "fact_text": "Lionel Messi has known Antonela Roccuzzo since he was five years old because she is his childhood best friend's cousin.",
+            "judge_failed_checks": {
+              "fun": "mundane personal relationship detail"
+            }
+          },
+          {
+            "topic": "Llanfair Kilgeddin",
+            "fact_text": "The River Usk passes close by the village of Llanfair Kilgeddin in south east Wales.",
+            "judge_failed_checks": {
+              "fun": "routine geographic location fact"
+            }
+          }
+        ]
       }
     }
   ]
