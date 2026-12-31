@@ -348,28 +348,13 @@ def test_verifier_truncation_batching_missing_retry_and_deterministic_order(tmp_
     # 2. Verify FactPipeline splits >7 survivors into smaller batches, retries ONLY missing indices,
     #    marks still-missing candidates with 'verifier_incomplete' (never silently dropped or kept),
     #    uses temperature=0.0, and produces identical output regardless of generator array order.
-    raw_candidates = [
-        {"fact_text": "The Moon has giant craters carved by ancient space rocks.", "citations": ["S1"]},
-        {"fact_text": "The Moon always shows the same rocky face toward Earth.", "citations": ["S2"]},
-        {"fact_text": "The Moon has dusty grey soil called regolith across its surface.", "citations": ["S3"]},
-        {"fact_text": "The Moon causes ocean tides to rise and fall on Earth.", "citations": ["S4"]},
-        {"fact_text": "The Moon has dark volcanic plains that people once called seas.", "citations": ["S5"]},
-        {"fact_text": "The Moon has no air, so footprints stay unchanged for ages.", "citations": ["S6"]},
-        {"fact_text": "The Moon shines brightly by reflecting sunlight toward Earth.", "citations": ["S7"]},
-        {"fact_text": "The Moon has weaker gravity than Earth so astronauts bounce high.", "citations": ["S8"]},
-        {"fact_text": "The Moon experiences freezing nights and scorching sunny days.", "citations": ["S9"]},
-    ]
     snippets = [
         EvidenceSnippet(
             snippet_id=f"S{i}",
             source_url="https://en.wikipedia.org/wiki/Moon",
             source_title="Moon",
             revision_or_qid="enwiki_rev:901",
-            quote=(
-                "[Surface] Large lunar craters were carved by impacts from space boulders."
-                if i == 1
-                else f"[Surface] {raw_candidates[i - 1]['fact_text']}"
-            ),
+            quote=f"The Moon fact evidence sentence {i} describes craters and lunar rocks.",
         )
         for i in range(1, 10)
     ]
@@ -381,6 +366,17 @@ def test_verifier_truncation_batching_missing_retry_and_deterministic_order(tmp_
         aliases=["moon", "the moon"],
         snippets=snippets,
     )
+    raw_candidates = [
+        {"fact_text": "The Moon has giant craters carved by ancient space rocks.", "citations": ["S1"]},
+        {"fact_text": "The Moon always shows the same rocky face toward Earth.", "citations": ["S2"]},
+        {"fact_text": "The Moon has dusty grey soil called regolith across its surface.", "citations": ["S3"]},
+        {"fact_text": "The Moon causes ocean tides to rise and fall on Earth.", "citations": ["S4"]},
+        {"fact_text": "The Moon has dark volcanic plains that people once called seas.", "citations": ["S5"]},
+        {"fact_text": "The Moon has no air, so footprints stay unchanged for ages.", "citations": ["S6"]},
+        {"fact_text": "The Moon shines brightly by reflecting sunlight toward Earth.", "citations": ["S7"]},
+        {"fact_text": "The Moon has weaker gravity than Earth so astronauts bounce high.", "citations": ["S8"]},
+        {"fact_text": "The Moon experiences freezing nights and scorching sunny days.", "citations": ["S9"]},
+    ]
 
     class TruncatingBatchMockLLM:
         def __init__(self, gen_cands: list[dict[str, Any]]) -> None:

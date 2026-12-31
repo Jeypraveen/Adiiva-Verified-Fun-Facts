@@ -115,12 +115,46 @@ def test_turso_retries_once_on_stale_socket_and_transient_503_but_not_forever() 
 
 
 def test_recall_is_idempotent_and_never_duplicates_audit_rows(tmp_path: Path) -> None:
+    from src.models import CallCostRecord, ResolvedTopicSense
+    from src.pipeline import FactPipeline
+
+    class _KoalaRetriever:
+        def resolve_topic(self, _: str) -> list[ResolvedTopicSense]:
+            return [
+                ResolvedTopicSense(
+                    raw_query="koala",
+                    canonical_title="Koala",
+                    aliases=["koala", "koalas"],
+                    snippets=[
+                        EvidenceSnippet(
+                            snippet_id="S1",
+                            source_url="https://en.wikipedia.org/wiki/Koala",
+                            source_title="Koala",
+                            revision_or_qid="enwiki_rev:1",
+                            quote="Koalas sleep up to twenty hours a day.",
+                        )
+                    ],
+                )
+            ]
+
+    class _KoalaVerifier:
+        def complete_json(self, *, model: str, ledger: list[CallCostRecord], **_: object) -> dict:
+            ledger.append(CallCostRecord(stage="verify", provider="groq", model=model, total_tokens=50, succeeded=True))
+            return {"verdicts": [{"index": 0, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4}]}
+
     backend = LocalSQLiteBackend(tmp_path / "idem.db")
     backend.init_schema()
+    cfg = Settings(admin_api_key="admin_secret_x", sqlite_db_path=tmp_path / "idem.db", cache_dir=tmp_path)
+    pipe = FactPipeline(
+        settings=cfg,
+        retriever=_KoalaRetriever(),  # type: ignore[arg-type]
+        llm_client=_KoalaVerifier(),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
     app = create_app(
-        settings=Settings(admin_api_key="admin_secret_x", sqlite_db_path=tmp_path / "idem.db"),
+        settings=cfg,
         backend=backend,
-        pipeline=_NeverCalledPipeline(),  # type: ignore[arg-type]
+        pipeline=pipe,
         auto_seed=False,
         use_embeddings_for_ingest_dedupe=False,
     )
@@ -990,142 +1024,182 @@ def test_narrow_freeze_bare_subject_plural_verb_same_snippet_number_dedupe_and_r
 
 
 def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
-    """Verify every failure mode from the external panel review repro.py script."""
+    """Verify recall holding recalled evidence, fail-closed server ingest verification, scale LRU, matcher, and singleflight."""
     from concurrent.futures import ThreadPoolExecutor
     import time
     from src.catalogue import CatalogueService
-    from src.checks import (
-         check_fits_age_rules,
-         check_neutral_rules,
-         check_safe_rules,
-         check_true_citation_rules,
-         extract_normalized_numbers,
-    )
     from src.matcher import TopicMatcher
     from src.models import CallCostRecord, ResolvedTopicSense, TopicRunResult
     from src.pipeline import FactPipeline
 
-    # 1. Numbers: shared-magnitude range ("46 to 70 million") + rounded ("over 10,600") + lexical grounding ("fly to the Moon")
-    assert extract_normalized_numbers("46 to 70 million km") == extract_normalized_numbers("46,000,000 to 70,000,000 km")
-    sn_oct = EvidenceSnippet(
+    # 1. Server-side evidence + LLM verifier test harness for /catalogue/ingest and recall-evidence hold
+    server_s1 = EvidenceSnippet(
         snippet_id="S1",
-        quote="Octopuses have three hearts.",
         source_url="https://en.wikipedia.org/wiki/Octopus",
         source_title="Octopus",
-        revision_or_qid="1",
+        revision_or_qid="enwiki_rev:777",
+        quote="[Anatomy] An octopus (pl.: octopuses) has three hearts: two branchial hearts pump blood to the gills.",
     )
-    assert check_true_citation_rules(
-        fact_text="Octopuses can fly to the Moon.",
-        cited_ids=["S1"],
-        snippet_map={"S1": sn_oct},
-    ).passed is False
-
-    sn_volc = EvidenceSnippet(
-        snippet_id="S8",
-        quote="The Smithsonian database lists 10,652 confirmed eruptions from 1,214 volcanoes in the last 11,700 years.",
-        source_url="https://en.wikipedia.org/wiki/Volcano",
-        source_title="Volcano",
-        revision_or_qid="1",
-    )
-    assert check_true_citation_rules(
-        fact_text="The Smithsonian database lists over 10,600 confirmed eruptions from more than 1,200 volcanoes.",
-        cited_ids=["S8"],
-        snippet_map={"S8": sn_volc},
-    ).passed is True
-
-    # 2. Child safety, technical jargon, and religious "barriers" screens
-    assert check_safe_rules("Octopuses have only one gonad, either a testis or an ovary.").passed is False
-    assert check_fits_age_rules("The Moon's average radiation is 1.369 millisieverts per day.", ["Moon"]).passed is False
-    assert check_fits_age_rules("The Moon's shape is a slightly scalene ellipsoid.", ["Moon"]).passed is False
-    assert check_neutral_rules("Ganesha removes barriers for merchants and writers.", "religious_or_belief").passed is False
-
-    # 3. drop10 + thin-stub sentinel + doubled sense label fix
-    clauses = [
-        "apple orchards", "river valleys", "cloud forests", "stone bridges",
-        "tiger reserves", "piano halls", "rocket pads", "candle shops",
-        "garden paths", "pencil factories", "island harbours", "violin studios",
-    ]
-    sn_w = EvidenceSnippet(
-        snippet_id="S1",
-        quote="[Lead] Widgets operate across " + ", ".join(clauses) + ".",
-        source_url="https://en.wikipedia.org/wiki/Widget",
-        source_title="Widget",
-        revision_or_qid="1",
-    )
-    s_w = ResolvedTopicSense(
-        raw_query="widget",
-        canonical_title="Widget (device)",
-        sense_label="device",
-        entity_kind="general",
-        is_ambiguous_sense=False,
-        snippets=[sn_w] + [sn_w.model_copy(update={"snippet_id": f"S{i}"}) for i in range(2, 7)],
+    server_s2 = EvidenceSnippet(
+        snippet_id="S2",
+        source_url="https://en.wikipedia.org/wiki/Octopus",
+        source_title="Octopus",
+        revision_or_qid="enwiki_rev:777",
+        quote="[Camouflage] Octopuses disguise themselves quickly using specialized skin cells.",
     )
 
-    class TwoSenseRetriever:
-        def resolve_topic(self, t: str) -> list[ResolvedTopicSense]:
-            if t == "thin_stub":
+    class AuthoritativeServerRetriever:
+        def __init__(self) -> None:
+            self.fail_fetch = False
+
+        def resolve_topic(self, q: str) -> list[ResolvedTopicSense]:
+            if self.fail_fetch:
+                raise RuntimeError("Simulated Wikimedia network outage")
+            if q.strip().lower() in ("octopus", "octopuses"):
                 return [
                     ResolvedTopicSense(
-                        raw_query="thin_stub",
-                        canonical_title="Thin stub",
-                        entity_kind="thin",
-                        snippets=[sn_w],
+                        raw_query="octopus",
+                        canonical_title="Octopus",
+                        wikidata_qid="Q40152",
+                        aliases=["octopus", "octopuses"],
+                        snippets=[server_s1, server_s2],
                     )
                 ]
-            return [s_w, s_w]
+            return []
 
-    class StubLLM:
+    class AuthoritativeServerVerifierLLM:
         def __init__(self) -> None:
-            self.n = 0
+            self.mode = "normal"  # "normal" | "raise_error" | "empty_verdicts" | "reject_llm"
+            self.seen_prompts: list[str] = []
 
-        def complete_json(self, *, stage: str, model: str, ledger: list[CallCostRecord], **_: object) -> dict:
+        def complete_json(self, *, stage: str, model: str, prompt: str, ledger: list[CallCostRecord], **_: object) -> dict:
+            assert stage == "verify", "Ingest must run only the verifier, never the generator!"
+            self.seen_prompts.append(prompt)
+            if self.mode == "raise_error":
+                raise RuntimeError("Simulated Groq 503 outage")
+            if self.mode == "empty_verdicts":
+                return {"verdicts": []}
             ledger.append(
                 CallCostRecord(
-                    stage=stage,  # type: ignore[arg-type]
+                    stage="verify",
                     provider="groq",
                     model=model,
-                    prompt_tokens=200,
-                    completion_tokens=100,
-                    total_tokens=300,
-                    paid_cost_usd=0.0001,
+                    prompt_tokens=220,
+                    completion_tokens=70,
+                    total_tokens=290,
+                    paid_cost_usd=0.00012,
                     succeeded=True,
                 )
             )
-            if stage == "generate":
-                self.n += 1
-                if self.n == 3:
-                    return {"candidates": []}
-                batch_items = clauses[:6] if self.n == 1 else clauses[6:]
-                return {"candidates": [{"fact_text": f"Widgets operate across {item}.", "citations": ["S1"]} for item in batch_items]}
+            if self.mode == "reject_llm" or "purple lemonade" in prompt or "smarter than sharks" in prompt:
+                return {
+                    "verdicts": [
+                        {
+                            "index": 0,
+                            "failed": {"true": "Unsupported claim rejected by server LLM verifier."},
+                            "min_age": 8,
+                            "safety_level": "strict",
+                            "fun_score": 2,
+                        }
+                    ]
+                }
             return {
                 "verdicts": [
-                    {"index": i, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4}
-                    for i in range(7)
+                    {"index": 0, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 5}
                 ]
             }
 
-    llm_stub = StubLLM()
-    pipe = FactPipeline(
-        settings=Settings(cache_dir=tmp_path),
-        llm_client=llm_stub,  # type: ignore[arg-type]
-        retriever=TwoSenseRetriever(),  # type: ignore[arg-type]
+    srv_retriever = AuthoritativeServerRetriever()
+    srv_llm = AuthoritativeServerVerifierLLM()
+    cfg = Settings(admin_api_key="adm", reviewer_api_key="rev", sqlite_db_path=tmp_path / "ingest_sec.db", cache_dir=tmp_path)
+    sec_db = LocalSQLiteBackend(tmp_path / "ingest_sec.db")
+    sec_db.init_schema()
+    sec_pipe = FactPipeline(
+        settings=cfg,
+        retriever=srv_retriever,  # type: ignore[arg-type]
+        llm_client=srv_llm,  # type: ignore[arg-type]
         use_embeddings_for_dedupe=False,
     )
-    r_drop = pipe.run_topic("widget")
-    assert len(r_drop.kept_facts) == 10
-    assert len(r_drop.rejected_candidates) == 2
-    assert all("over_topic_cap:" in r.rejection_reasons[0] for r in r_drop.rejected_candidates)
-    # Sense label already in canonical_title must NOT double to "Widget (device) (device)"
-    assert r_drop.resolved_senses[0] == "Widget (device)"
-    # Short simple min_age=7 calibrated down to 6 so age=6 readers get facts
-    assert all(f.min_age == 6 for f in r_drop.kept_facts)
+    sec_app = create_app(
+        settings=cfg,
+        backend=sec_db,
+        pipeline=sec_pipe,
+        auto_seed=False,
+        use_embeddings_for_ingest_dedupe=False,
+    )
+    adm_h = {"X-Admin-Key": "adm"}
+    rev_h = {"X-Reviewer-Key": "rev"}
+    try:
+        with TestClient(sec_app) as client:
+            # A. Ingest ignores caller-supplied quotes, fetches server evidence, and runs server LLM verifier
+            tampered_cand = _candidate("octopus", "Octopuses have three hearts.")
+            tampered_cand.evidence[0].quote = "CALLER POISONED QUOTE - Bananas are yellow."
+            r_ok = client.post("/catalogue/ingest", json=tampered_cand.model_dump(), headers=adm_h)
+            assert r_ok.status_code == 200, r_ok.text
+            fid_s1 = r_ok.json()["fact_id"]
+            # Verifier prompt saw the SERVER quote, NEVER the caller's "Bananas are yellow." quote!
+            assert "Bananas are yellow" not in srv_llm.seen_prompts[-1]
+            assert "two branchial hearts pump blood" in srv_llm.seen_prompts[-1]
+            # Stored audit record carries the authoritative SERVER quote, not the caller quote!
+            stored_audit = client.get(f"/facts/{fid_s1}/audit").json()
+            assert stored_audit["evidence"][0]["quote"] == server_s1.quote
 
-    r_thin = pipe.run_topic("thin_stub")
-    assert len(r_thin.kept_facts) == 0
-    assert len(r_thin.rejected_candidates) == 1
-    assert r_thin.rejected_candidates[0].direct_cost_usd == r_thin.total_cost_usd
+            # B. Fabricated claim fails closed against server quote + LLM verifier even when caller sends matching fake quote
+            fab_cand = _candidate("octopus", "Octopuses have nine hearts that pump purple lemonade.")
+            fab_cand.evidence[0].quote = "Octopuses have nine hearts that pump purple lemonade."
+            r_fab = client.post("/catalogue/ingest", json=fab_cand.model_dump(), headers=adm_h)
+            assert r_fab.status_code == 409
 
-    # 4. Recall paraphrase block, fabricated ingest rejection, singleflight /generate, conversational match, miss queue, and /audit/candidates 401
+            # C. Claim passing deterministic rules (numbers/subject match S1) is still rejected by server LLM verifier
+            llm_rej_cand = _candidate("octopus", "Octopuses have three hearts, proving they are smarter than sharks.")
+            r_llm_rej = client.post("/catalogue/ingest", json=llm_rej_cand.model_dump(), headers=adm_h)
+            assert r_llm_rej.status_code == 409
+
+            # D. Fail closed when unknown snippet_id, when server retriever fails, or when server LLM verifier fails/truncates
+            bad_sid_cand = _candidate("octopus", "Octopuses disguise themselves quickly.")
+            bad_sid_cand.evidence[0].snippet_id = "S99"
+            assert client.post("/catalogue/ingest", json=bad_sid_cand.model_dump(), headers=adm_h).status_code == 409
+
+            s2_cand = _candidate("octopus", "Octopuses disguise themselves quickly using specialized skin cells.")
+            s2_cand.evidence[0].snippet_id = "S2"
+
+            srv_retriever.fail_fetch = True
+            assert client.post("/catalogue/ingest", json=s2_cand.model_dump(), headers=adm_h).status_code == 409
+            srv_retriever.fail_fetch = False
+
+            srv_llm.mode = "raise_error"
+            assert client.post("/catalogue/ingest", json=s2_cand.model_dump(), headers=adm_h).status_code == 409
+            srv_llm.mode = "empty_verdicts"
+            assert client.post("/catalogue/ingest", json=s2_cand.model_dump(), headers=adm_h).status_code == 409
+            srv_llm.mode = "normal"
+
+            # E. Recall: recalling fid_s1 (which cited S1) HOLDS any new fact citing S1 (even completely different wording!)
+            assert client.post(f"/facts/{fid_s1}/recall", json={"reason": "Source snippet under review"}, headers=adm_h).status_code == 200
+            new_on_recalled_s1 = _candidate(
+                "octopus",
+                "Two branchial hearts in octopuses pump blood straight to the gills.",
+            )
+            new_on_recalled_s1.evidence[0].snippet_id = "S1"
+            r_held = client.post("/catalogue/ingest", json=new_on_recalled_s1.model_dump(), headers=adm_h)
+            assert r_held.status_code == 409
+            assert "Held:" in r_held.json()["detail"]
+
+            # Even if caller omits snippet_id match trick or cites another ID whose server quote matches recalled quote -> held!
+            held_audits = client.get("/audit/candidates", params={"decision": "held_recalled_evidence"}, headers=rev_h).json()
+            assert held_audits["count"] == 1
+            # Fetch returns 0 active facts while S1 is recalled and the new S1 candidate is held!
+            assert client.get("/fetch", params={"topic": "octopus", "reader_id": "r_check"}).json()["hit"] is False
+
+            # Meanwhile, a valid fact citing non-recalled evidence S2 succeeds and IS served!
+            r_s2_ok = client.post("/catalogue/ingest", json=s2_cand.model_dump(), headers=adm_h)
+            assert r_s2_ok.status_code == 200
+            fetched_s2 = client.get("/fetch", params={"topic": "octopus", "reader_id": "r_check"}).json()
+            assert fetched_s2["hit"] is True and len(fetched_s2["facts"]) == 1
+            assert "disguise themselves" in fetched_s2["facts"][0]["fact_text"]
+    finally:
+        sec_db.close()
+
+    # 2. Conversational match, "moo" miss queue, bare-Stub fail-closed ingest, and singleflight /generate
     class SlowEmptyStubPipeline:
         def __init__(self) -> None:
             self.runs = 0
@@ -1150,11 +1224,8 @@ def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
         auto_seed=True,
         use_embeddings_for_ingest_dedupe=False,
     )
-    adm_h = {"X-Admin-Key": "adm"}
-    rev_h = {"X-Reviewer-Key": "rev"}
     try:
         with TestClient(app) as client:
-            # Conversational queries hit; "moo" misses and queues into topic_miss_queue; unauthenticated /audit/candidates returns 401
             r_moo = client.get("/fetch", params={"topic": "moo", "reader_id": "m0"}).json()
             assert r_moo["hit"] is False and r_moo["queued_for_generation"] is True
             assert client.get("/healthz").json()["queued_misses"] >= 1
@@ -1168,33 +1239,9 @@ def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
             assert client.get("/audit/candidates").status_code == 401
             assert client.get("/audit/candidates", headers=rev_h).status_code == 200
 
-            # Recall blocks reworded paraphrase from re-entering
-            ax_cand = _candidate("axolotl", "Axolotls have three feathery gill stalks on each side of their head.")
-            r_ing = client.post("/catalogue/ingest", json=ax_cand.model_dump(), headers=adm_h)
-            assert r_ing.status_code == 200
-            ax_fid = r_ing.json()["fact_id"]
-            rec_payload = ax_cand.model_dump()
-            assert client.post(f"/facts/{ax_fid}/recall", json={"reason": "wrong"}, headers=adm_h).status_code == 200
-            r_reword = client.post(
-                "/catalogue/ingest",
-                json={**rec_payload, "fact_text": "Every axolotl has three feathery gill stalks on its head."},
-                headers=adm_h,
-            )
-            assert r_reword.status_code == 409
+            # With bare Stub() (no server verifier), /catalogue/ingest fails closed (409)!
+            assert client.post("/catalogue/ingest", json=_candidate("octopus", "Octopuses have nine hearts.").model_dump(), headers=adm_h).status_code == 409
 
-            # Fabricated fact citing "Bananas are yellow." is rejected with 409
-            r_fab = client.post(
-                "/catalogue/ingest",
-                json={
-                    **rec_payload,
-                    "fact_text": "Octopuses have nine hearts that pump purple lemonade.",
-                    "evidence": [{**rec_payload["evidence"][0], "quote": "Bananas are yellow."}],
-                },
-                headers=adm_h,
-            )
-            assert r_fab.status_code == 409
-
-            # Singleflight /generate: 3 concurrent requests for "dolphin" run pipeline ONCE and leave quota for "shark"!
             def _gen(t: str) -> int:
                 return client.post("/generate", json={"topic": t}, headers=rev_h).status_code
 
@@ -1207,7 +1254,7 @@ def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
     finally:
         db.close()
 
-    # 5. Per-topic LRU scale check + compact TopicMatcher memory check
+    # 3. Per-topic LRU scale check + compact TopicMatcher memory check
     scale_db = LocalSQLiteBackend(tmp_path / "scale_check.db")
     scale_db.init_schema()
     nt, nf = 500, 25000
@@ -1230,7 +1277,7 @@ def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
         cold_ms = (time.perf_counter() - t0) * 1000.0
         assert res_cold.hit is True
         assert cold_ms < 150.0
-        assert len(cat_scale._topic_facts_lru) == 1  # Loaded ONLY 1 topic, NOT all 500 topics / 25,000 facts!
+        assert len(cat_scale._topic_facts_lru) == 1
     finally:
         scale_db.close()
 

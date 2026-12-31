@@ -282,7 +282,34 @@ def create_app(
 
     @app.post("/catalogue/ingest", dependencies=[Depends(verify_admin_key)])
     def ingest_candidate(record: FactCandidateRecord) -> dict[str, object]:
-        accepted, reason, fact_id = catalogue.ingest_candidate(record)
+        # 1. Hold immediately if cited snippet_id/source_url belongs to a recalled fact
+        was_held, hold_reason, _ = catalogue.hold_if_cites_recalled_evidence_precheck(record)
+        if was_held:
+            raise HTTPException(status_code=409, detail=hold_reason or "Held: cites recalled evidence.")
+
+        # 2. Ignore caller-supplied quotes & check flags: fetch authoritative evidence on server
+        #    and run the server LLM verifier; fail closed on any error or incomplete verdict.
+        try:
+            pipe = get_pipeline()
+            verify_fn = getattr(pipe, "verify_ingest_candidate", None)
+            if not callable(verify_fn):
+                raise RuntimeError("Server verification pipeline is not configured.")
+            ok, server_record, fail_reason = verify_fn(record, existing_facts=())
+        except Exception:
+            catalogue.record_failed_ingest_audit(
+                record,
+                reason="ingest_failed_closed: Server evidence retrieval or LLM verification unavailable.",
+            )
+            raise HTTPException(
+                status_code=409,
+                detail="Ingest failed closed: server could not fetch authoritative evidence and verify candidate.",
+            ) from None
+
+        if not ok:
+            catalogue.ingest_candidate(server_record)
+            raise HTTPException(status_code=409, detail=fail_reason or "Candidate failed server verification.")
+
+        accepted, reason, fact_id = catalogue.ingest_candidate(server_record)
         if not accepted:
             raise HTTPException(status_code=409, detail=reason or "Candidate refused by catalogue.")
         return {"accepted": True, "fact_id": fact_id}
@@ -405,10 +432,26 @@ def create_app(
                 ) from None
 
             if req.ingest:
+                active_kept: list[FactCandidateRecord] = []
                 for k in res.kept_facts:
-                    catalogue.ingest_candidate(k)
+                    accepted, reason, _ = catalogue.ingest_candidate(k)
+                    if accepted:
+                        active_kept.append(k)
+                    else:
+                        held_copy = k.model_copy(
+                            update={
+                                "decision": "rejected",
+                                "rank": None,
+                                "rejection_reasons": [reason or "Held or refused by catalogue."],
+                            }
+                        )
+                        res.rejected_candidates.append(held_copy)
+                for rank_i, ak in enumerate(active_kept, start=1):
+                    ak.rank = rank_i
+                res.kept_facts = active_kept
                 for rej in res.rejected_candidates:
-                    catalogue.ingest_candidate(rej)
+                    if not any(r.startswith("Held:") for r in rej.rejection_reasons):
+                        catalogue.ingest_candidate(rej)
             flight_state["result"] = res
             metrics.record_generate("live")
             return res

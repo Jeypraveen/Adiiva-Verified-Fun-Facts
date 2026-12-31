@@ -446,6 +446,151 @@ class CatalogueService:
         self.invalidate_cache()
         return topic_id
 
+    def _find_recalled_evidence_conflict(
+        self,
+        topic_id: str,
+        evidence: Iterable[EvidenceSnippet],
+        *,
+        match_quotes: bool = True,
+    ) -> tuple[str, str] | None:
+        """Return `(recalled_fact_id, matched_evidence_ref)` if any cited snippet/quote belongs to a recalled fact."""
+        ev_list = list(evidence)
+        if not ev_list:
+            return None
+        recalled_rows = self.db.query_all(
+            "SELECT fact_id, topic_id, evidence_json FROM facts WHERE status = 'recalled'"
+        )
+        if not recalled_rows:
+            return None
+
+        for c_ev in ev_list:
+            c_sid = (c_ev.snippet_id or "").strip()
+            c_url = (c_ev.source_url or "").strip().lower()
+            c_qhash = fact_norm_hash(c_ev.quote) if (match_quotes and c_ev.quote and c_ev.quote.strip()) else ""
+            for r_row in recalled_rows:
+                raw_ev = r_row.get("evidence_json")
+                if not isinstance(raw_ev, str) or not raw_ev.strip():
+                    continue
+                try:
+                    parsed = json.loads(raw_ev)
+                except json.JSONDecodeError:
+                    continue
+                for r_ev in parsed:
+                    if not isinstance(r_ev, dict):
+                        continue
+                    r_sid = str(r_ev.get("snippet_id") or "").strip()
+                    r_url = str(r_ev.get("source_url") or "").strip().lower()
+                    r_quote = str(r_ev.get("quote") or "").strip()
+                    r_qhash = fact_norm_hash(r_quote) if (match_quotes and r_quote) else ""
+                    if c_url and r_url and c_url == r_url and c_sid and r_sid and c_sid == r_sid:
+                        return str(r_row["fact_id"]), f"{c_sid} ({c_ev.source_url})"
+                    if str(r_row["topic_id"]) == topic_id and c_sid and r_sid and c_sid == r_sid:
+                        return str(r_row["fact_id"]), f"{c_sid} on {topic_id}"
+                    if c_qhash and r_qhash and c_qhash == r_qhash:
+                        return str(r_row["fact_id"]), f"quote match ({c_sid or 'quote'})"
+        return None
+
+    def _hold_candidate_for_recalled_evidence(
+        self,
+        record: FactCandidateRecord,
+        *,
+        topic_id: str,
+        recalled_fact_id: str,
+        ev_ref: str,
+        now: str,
+    ) -> tuple[bool, str, str]:
+        """Store candidate in `facts` with `status='held'` (never served) and record `held_recalled_evidence` audit."""
+        n_hash = fact_norm_hash(record.fact_text or "[empty]")
+        fact_id = f"fact_{n_hash[:16]}"
+        reason = f"Held: cites the same evidence ({ev_ref}) as recalled fact {recalled_fact_id}."
+        ev_json = json.dumps([e.model_dump() for e in record.evidence], ensure_ascii=False)
+        chk_json = record.checks.model_dump_json()
+        self.db.execute_batch(
+            [
+                (
+                    """
+                    INSERT OR IGNORE INTO facts (
+                        fact_id, topic_id, fact_text, norm_hash, min_age, safety_level, fun_score,
+                        status, evidence_json, checks_json, direct_cost_usd,
+                        allocated_cost_per_kept_usd, generator_model, verifier_model, run_id, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        fact_id,
+                        topic_id,
+                        record.fact_text,
+                        n_hash,
+                        record.min_age,
+                        record.safety_level,
+                        record.fun_score,
+                        ev_json,
+                        chk_json,
+                        record.direct_cost_usd,
+                        record.allocated_cost_per_kept_usd,
+                        record.generator_model,
+                        record.verifier_model,
+                        record.run_id,
+                        now,
+                    ],
+                ),
+                (
+                    """
+                    INSERT INTO candidate_audit (
+                        audit_id, run_id, topic_query, resolved_topic, fact_text, decision,
+                        checks_json, rejection_reasons_json, evidence_json, cost_usd, created_at
+                    ) VALUES (?, ?, ?, ?, ?, 'held_recalled_evidence', ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        f"aud_{uuid.uuid4().hex[:14]}",
+                        record.run_id,
+                        record.topic_query,
+                        record.resolved_topic,
+                        record.fact_text,
+                        chk_json,
+                        json.dumps([reason], ensure_ascii=False),
+                        ev_json,
+                        record.direct_cost_usd,
+                        now,
+                    ],
+                ),
+            ]
+        )
+        return False, reason, fact_id
+
+    def hold_if_cites_recalled_evidence_precheck(
+        self,
+        record: FactCandidateRecord,
+    ) -> tuple[bool, str | None, str | None]:
+        """Fast pre-verification check holding candidates whose cited `(topic_id/source_url, snippet_id)` is recalled."""
+        topic_id = make_topic_id(record.resolved_topic, record.sense_label)
+        # Match only by authoritative snippet_id + topic_id/source_url before server quote retrieval
+        conflict = self._find_recalled_evidence_conflict(topic_id, record.evidence, match_quotes=False)
+        if conflict is None:
+            return False, None, None
+        now = utc_now_iso()
+        self.register_topic_and_aliases(
+            canonical_title=record.resolved_topic,
+            sense_label=record.sense_label,
+            entity_kind=record.entity_kind,
+            wikidata_qid=record.wikidata_qid,
+            raw_query=record.topic_query,
+        )
+        _, reason, fact_id = self._hold_candidate_for_recalled_evidence(
+            record,
+            topic_id=topic_id,
+            recalled_fact_id=conflict[0],
+            ev_ref=conflict[1],
+            now=now,
+        )
+        return True, reason, fact_id
+
+    def record_failed_ingest_audit(self, record: FactCandidateRecord, *, reason: str) -> None:
+        """Audit an external ingest call that failed closed during server evidence/LLM verification."""
+        # Strip untrusted caller quotes before writing the failed-closed audit row
+        stripped_ev = [e.model_copy(update={"quote": "[ignored caller quote]"}) for e in record.evidence]
+        sanitized_rec = record.model_copy(update={"evidence": stripped_ev, "direct_cost_usd": 0.0})
+        self._insert_audit(sanitized_rec, decision="rejected", reasons=[reason], created_at=utc_now_iso())
+
     def ingest_candidate(
         self,
         record: FactCandidateRecord,
@@ -473,7 +618,7 @@ class CatalogueService:
             return False, "; ".join(reasons) or "Failed verification checks.", None
 
         # Never trust caller-supplied check booleans blindly: enforce deterministic hard-veto checks
-        # AND citation lexical/number/hedge grounding at the catalogue ingest boundary.
+        # AND citation grounding at the catalogue ingest boundary.
         subj_terms = [record.resolved_topic, record.topic_query, *extra_aliases]
         snip_map = {e.snippet_id: e for e in record.evidence if e.snippet_id}
         cited_ids = [e.snippet_id for e in record.evidence if e.snippet_id]
@@ -485,7 +630,6 @@ class CatalogueService:
                     fact_text=record.fact_text,
                     cited_ids=cited_ids,
                     snippet_map=snip_map,
-                    subject_terms=subj_terms,
                 ),
             ),
             (
@@ -508,6 +652,17 @@ class CatalogueService:
         if boundary_failures:
             self._insert_audit(record, decision="rejected", reasons=boundary_failures, created_at=now)
             return False, "; ".join(boundary_failures), None
+
+        # Hold any new fact citing the same evidence (snippet_id or server-fetched quote) as a recalled fact!
+        rec_conflict = self._find_recalled_evidence_conflict(topic_id, record.evidence, match_quotes=True)
+        if rec_conflict is not None:
+            return self._hold_candidate_for_recalled_evidence(
+                record,
+                topic_id=topic_id,
+                recalled_fact_id=rec_conflict[0],
+                ev_ref=rec_conflict[1],
+                now=now,
+            )
 
         # Catalogue boundary near-duplicate refusal (checks BOTH active AND recalled tombstone facts!)
         n_hash = fact_norm_hash(record.fact_text)

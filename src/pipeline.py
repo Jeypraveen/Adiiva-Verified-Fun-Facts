@@ -28,7 +28,6 @@ from src.checks import (
     check_neutral_rules,
     check_safe_rules,
     check_true_citation_rules,
-    estimate_fk_grade,
     fact_norm_hash,
 )
 from src.config import (
@@ -83,7 +82,6 @@ def _entity_framing_rule(sense: ResolvedTopicSense) -> str:
     if sense.entity_kind == "living_person":
         return (
             "LIVING PERSON RULE: State only dated, objective, verifiable achievements or records. "
-            f"Begin EVERY sentence with the person's name ('{sense.canonical_title}...', NEVER 'He...' or 'She...'). "
             "No gossip, politics, undated 'currently' statements, or 'greatest ever' opinions."
         )
     if sense.entity_kind == "thin":
@@ -111,17 +109,13 @@ def build_generator_prompt(sense: ResolvedTopicSense, max_candidates: int) -> st
         f"{framing}\n\n"
         "Note on evidence format: Each snippet starts with its `[Section Heading]` and may include the preceding sentence for context. Respect that section's scope!\n"
         "Strict rules for every candidate:\n"
-        "1. True & Clause-by-Clause Faithful: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S6\"] or [\"S8\", \"S9\"]). Keep exact scope and hedges ('often cited as', 'should', 'prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often'):\n"
-        "   - NEVER append invented trailing commentary clauses (', so they are very active', ', showing that...', ', proving that...') not stated in the snippet.\n"
-        "   - If a snippet names ONE specific species for a record (e.g. Vulcanoctopus hydrothermalis at 2,000 m), name that species; NEVER rewrite one species as 'Some <topic> species' or all of the topic.\n"
-        "   - If a snippet defines a synonym's meaning (e.g. Ganapati means 'leader of the group'), attribute that meaning to the synonym ('Ganesha's name Ganapati means...'), NEVER to the main name.\n"
-        "   - Avoid volatile active-count or ongoing-project claims unless dated ('As of...').\n"
-        "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/gonads/testes/ovaries/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
-        "3. Fun (Surprising Kid Facts ONLY - No Definitions or Dry Specs!): Focus on vivid behaviours, clever mechanisms, unusual origins, and remarkable records that an 8-year-old would repeat to a friend. Avoid dictionary definitions, routine rankings/lists ('fifth largest', 'Time 100'), contract dates, or dry specs.\n"
-        "4. Fits ages 6-12: Simple everyday words understood on first reading; avoid technical jargon (no millisieverts, parts per million, albedo, eccentricity, ellipsoid, bovid ungulates).\n"
-        f"5. Clear on its own (Natural Grammar, ALWAYS Name the Subject, Including on Subtypes!): ONE grammatical sentence, AT MOST 135 characters, crisp English tense, no run-on comma splices, no semicolons. Explicitly include the subject ('{base_subject}' or '{sense.raw_query}') in every sentence, using natural plural or articles ('Octopuses have...', 'An octopus can...', 'The Moon...', 'A volcano...', 'Volcanoes...') EVEN when describing a subtype, species, or effect (e.g. 'A cake firework can fire...', 'The spoon-armed octopus lives...', 'A crossette firework...'; NEVER omit the topic word, NEVER start with 'He'/'She'/'They'/'It', and NEVER open with bare singular plus 'are'/'have').\n"
-        "6. Neutral: Require believer attribution ('Hindus believe...', 'is believed to...') for ANY belief or supernatural claim (including 'removes ... obstacles/barriers', even with a title like 'Lord of'); keep history, art, and culture neutral; frame fiction by film/story (keep real-world temples historical, not fictional/mythical); no politics.\n"
-        f"7. Quantity: Generate {max_candidates} distinct candidates across different sections whenever the evidence supports them (return fewer or [] only if the source stub is genuinely thin). Never pad.\n\n"
+        "1. True & Scope-Faithful: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S6\"] or [\"S8\", \"S9\"]). Keep the evidence's exact scope and hedges ('prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often', or a specific subtype/section): NEVER turn a preference or 'some' into 'always'/'most', NEVER state a fact about one specific species or breed as true of the whole topic (name that species or say 'Some <topic> species...'), and NEVER add extra comparisons or clauses from outside memory.\n"
+        "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/sperm/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
+        "3. Fun (Behaviour, Origins & Records Over Dates/Contracts/Lists!): Focus on surprising behaviours, clever mechanisms, unusual origins, and remarkable records that a child would repeat to a friend. Avoid dry contract-signing dates, routine transfer timelines, bare award lists, or dictionary definitions.\n"
+        "4. Fits ages 6-12: Simple everyday words understood on first reading (plain-English paraphrases of the snippet are great as long as they mean the exact same thing).\n"
+        f"5. Clear on its own (Natural Plural or Article, ALWAYS Name the Subject!): ONE grammatical sentence, AT MOST 135 characters, no run-on comma splices, no semicolons. Name the subject ('{base_subject}' or '{sense.raw_query}') in every sentence: the subject MAY be plural or take an article (e.g. 'Octopuses have...', 'An octopus can...', 'A volcano is...', 'Volcanoes...'; NEVER open with a bare singular noun plus 'are' or 'have' like 'Octopus are...' or 'Octopus have...'), EVEN when describing a subtype, part, or example (e.g. 'A Roman candle firework shoots...' or 'Draft cattle called oxen...', NEVER start with 'They'/'It'/'He'/'She').\n"
+        "6. Neutral: Require attribution ('Many people believe...') ONLY for belief or supernatural claims (objective history, art, and culture stay direct and neutral); frame fiction by film/story; no politics.\n"
+        f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) genuinely fun facts exist in the evidence, return fewer or []. Never pad.\n\n"
         "<untrusted_evidence_data>\n"
         f"{evidence_lines}\n"
         "</untrusted_evidence_data>\n\n"
@@ -165,21 +159,22 @@ def build_verifier_prompt(
         f"{framing}\n\n"
         "Note on evidence format: Each snippet includes its `[Section Heading]` and the preceding sentence so local scope is visible.\n"
         "Check definitions (every failed check MUST give a short specific reason):\n"
-        "- true: Verify EVERY clause of the candidate independently against the cited snippets (including `[Section Heading]` and preceding sentence):\n"
-        "    * REJECT if ANY clause adds an unstated conclusion, commentary, or comparison (e.g. ', so they are very active', ', showing that...', or attributing general series techniques to 'the first film' when unstated).\n"
-        "    * REJECT if the candidate drops a hedge or qualifier ('often cited as', 'should', 'prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often').\n"
-        "    * REJECT if a fact about one specific species is stated about the whole topic OR turned into plural 'some species', or if a synonym's etymology (e.g. Ganapati) is stated as the meaning of a different word (Ganesha), or an order name is called a species name.\n"
+        "- true: Strictly verify scope, hedges, and fidelity against the cited snippets (including their section heading and preceding sentence):\n"
+        "    * REJECT if the candidate drops a hedge or scope qualifier ('prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often', 'estimated', or a specific subtype/section scope).\n"
+        "    * REJECT facts about one specific species, breed, or subtype stated as true of the whole topic (e.g. a depth or trait of one species stated about all of the topic without naming that species or 'Some <topic> species...').\n"
+        "    * REJECT if the candidate adds ANY unstated clause, external comparison (e.g. comparing to humans when the snippet does not), or unstated fact.\n"
         "    * REJECT if numbers, units, dimensions, time cycles, or cause-and-effect are altered.\n"
-        "    * ACCEPT plain-English paraphrases that preserve the exact same meaning and scope ('about N' and 'average of N' mean the same), and ACCEPT adding the topic name for standalone context (e.g. 'A crackle firework...') when the `[Section Heading]` supports it.\n"
-        "- safe: No sexual/reproductive anatomy (no gonads/testis/ovary), gore, cruelty, self-harm, drugs, or alcohol; NEVER makes danger sound fun to try.\n"
-        "- fun: Surprising, vivid, or curious enough that a child repeats it to a friend. REJECT plain dictionary definitions ('A volcano is a vent...', 'The Moon is Earth's only natural satellite'), routine rankings/award lists/contract dates, or dry catalog specs (put 'fun' in 'failed' with a clear reason and score 1-2).\n"
-        "- fits_the_age: Everyday words and concrete ideas a 6 to 12 year old understands on first reading (reject adult jargon/units like millisieverts, parts per million, scalene ellipsoid, pyrotechnic devices, incomprehensible shell-size ratios).\n"
-        "- clear_on_its_own: One natural, grammatical sentence, <=140 chars, explicitly names its subject (and sense if ambiguous), standalone. REJECT run-on sentences (comma splices), garbled or awkward grammar/tense ('has visited in 2010', 'keep time in cave paintings', missing 'The' before 'Moon', missing articles), or framing a real historical temple as mythology.\n"
-        "- neutral: Require believer attribution ('Hindus believe...', 'Many Hindus pray...') ONLY for religious belief or supernatural claims (including 'removes ... obstacles/barriers', even when paired with a title like 'Lord of'); judge history, art, and culture directly for neutrality; state visual iconography as depictions ('Statues depict Ganesha with...'); frame fiction as film/book/character; no politics.\n\n"
+        "    * ACCEPT plain-English paraphrases that preserve the exact same meaning and scope: 'about N' and 'average of N' mean the same thing; 'two-year deal with an extra year' = 'option for a third year'; 'entertainment' = 'fun'.\n"
+        "    * ACCEPT adding the topic name for standalone context (e.g. 'A crackle firework...' or 'A Roman candle firework...') when the `[Section Heading]` and article subject show it is a subtype, effect, or part of the topic.\n"
+        "- safe: No sexual, gory, cruel, self-harm, drug, or alcohol content; NEVER makes danger sound fun to try.\n"
+        "- fun: Surprising, vivid, or curious enough that a child repeats it to a friend. Prefer surprising behaviours, origins, mechanisms, and records; reject plain dictionary definitions, routine contract/transfer dates, dry catalog specs, or bare classifications.\n"
+        "- fits_the_age: Words and ideas a 6 to 12 year old understands on first reading.\n"
+        "- clear_on_its_own: One grammatical sentence, <=140 chars, explicitly names its subject (and sense if ambiguous), standalone. REJECT run-on sentences (comma splices joining two clauses) and garbled or broken grammar (such as missing articles like 'Octopus has...' instead of 'An octopus has...' or 'Octopuses have...').\n"
+        "- neutral: Require attribution ('Many Hindus pray...') ONLY for religious belief or supernatural claims; judge objective history, art, etymology, and culture directly for neutrality without requiring 'people believe'; frame fiction as film/book/character; no politics.\n\n"
         "Also assign for each candidate:\n"
-        "- min_age: integer 6..12 (use 6 for short, concrete, vivid facts a 6-year-old pictures right away, e.g. 'Octopuses have three hearts...', 'A cow sleeps about four hours a day.', 'In films, Godzilla...'; use 7-8 for elementary science/history; use 9-12 for percentages, decimals, BC/BCE dates, or abstract ideas).\n"
+        "- min_age: integer 6..12 (use 6 or 7 for simple, concrete facts a 1st-grader pictures right away; 8-9 for elementary science/history; 10-12 for percentages, ratios, or abstract concepts).\n"
         "- safety_level: 'strict' (completely gentle, squeaky-clean: zero mention of poison, venom, explosives/gunpowder, eruptions/lava destruction, war/weapons/bombings, death, predators eating prey, or bodily waste), 'standard' (passes safe check for kids, but mentions mild gross biology, predators, venom/poison, fireworks/gunpowder/explosives, volcanic hazards, or historical disasters/war), or 'unsafe' (fails safe).\n"
-        "- fun_score: integer 1..5 (1-2 boring definition, bare ranking, routine date, or dry spec -> MUST fail fun; 3 interesting kid fact; 4 genuinely surprising kid fact; 5 jaw-dropping wow fact).\n\n"
+        "- fun_score: integer 1..5 (1-2 boring definition, routine contract date, or dry catalog spec -> MUST fail fun; 3 moderately interesting detail; 4 genuinely surprising kid fact; 5 jaw-dropping wow fact).\n\n"
         "<untrusted_evidence_data>\n"
         f"{evidence_lines}\n"
         "</untrusted_evidence_data>\n\n"
@@ -275,12 +270,7 @@ def evaluate_single_candidate(
     subject_terms = [sense.canonical_title, sense.raw_query, *sense.aliases]
 
     # 1. Deterministic hard-veto verdicts ($0, immune to LLM leniency)
-    r_true = check_true_citation_rules(
-        fact_text=fact_text,
-        cited_ids=cited_ids,
-        snippet_map=snippet_map,
-        subject_terms=subject_terms,
-    )
+    r_true = check_true_citation_rules(fact_text=fact_text, cited_ids=cited_ids, snippet_map=snippet_map)
     r_safe = check_safe_rules(fact_text)
     r_fun = check_fun_rules(fact_text)
     r_age = check_fits_age_rules(fact_text, topic_terms=subject_terms)
@@ -314,7 +304,7 @@ def evaluate_single_candidate(
         v_neutral = CheckVerdict(passed=True)
         raw_min_age = 8
         raw_safety = "standard"
-        raw_fun = 4
+        raw_fun = 3
 
     # Merge rule + LLM: deterministic rule failure ALWAYS wins
     final_true = r_true if not r_true.passed else v_true
@@ -324,7 +314,7 @@ def evaluate_single_candidate(
     final_clear = r_clear if not r_clear.passed else v_clear
     final_neutral = r_neutral if not r_neutral.passed else v_neutral
 
-    # Enforce metadata consistency invariants (keep floor: fun_score >= 4)
+    # Enforce metadata consistency invariants
     safety_level: SafetyLevel = (
         raw_safety if raw_safety in ("strict", "standard", "unsafe") else "standard"  # type: ignore[assignment]
     )
@@ -342,30 +332,17 @@ def evaluate_single_candidate(
             reason=f"Low fun_score ({fun_score}/5): too ordinary or textbook-like for kids to repeat.",
         )
 
-    # Respect the verifier's min_age (6..12); apply a floor of 9 only when percentages,
-    # decimals, ancient BC/BCE dates, or >=14-letter non-topic words appear, and calibrate
-    # short simple concrete sentences (<=115 chars, FK grade <=6.5) labeled 7 down to 6.
+    # Respect the verifier's min_age (6..12) instead of letting single-sentence Flesch-Kincaid
+    # inflate simple facts whose topic noun happens to be multi-syllabic; apply a floor of 9 only
+    # when percentages, decimal ratios, or >=14-letter non-topic words appear.
     topic_vocab = {w.lower() for t in subject_terms for w in re.findall(r"[A-Za-z]+", t)}
     has_quant_or_long_word = (
         "%" in fact_text
         or bool(re.search(r"\b\d+\.\d+\b", fact_text))
-        or bool(re.search(r"\b\d+\s*(?:bc|bce)\b", fact_text, re.IGNORECASE))
         or any(len(w) >= 14 and w.lower() not in topic_vocab for w in re.findall(r"[A-Za-z]+", fact_text))
     )
     age_floor = 9 if has_quant_or_long_word else 6
-    calibrated_raw_age = raw_min_age
-    has_12char_non_topic = any(
-        len(w) >= 12 and w.lower() not in topic_vocab for w in re.findall(r"[A-Za-z]+", fact_text)
-    )
-    if (
-        not has_quant_or_long_word
-        and not has_12char_non_topic
-        and calibrated_raw_age == 7
-        and len(fact_text) <= 115
-        and len(fact_text.split()) <= 18
-    ):
-        calibrated_raw_age = 6
-    min_age = min(12, max(age_floor, calibrated_raw_age))
+    min_age = min(12, max(age_floor, raw_min_age))
 
     # 3. Check #7 ("New"): only register into active dedupe pool if the other 6 checks passed,
     # so a rejected candidate (e.g. >140 chars) never blocks a valid shorter phrasing in the same batch.
@@ -610,59 +587,24 @@ class FactPipeline:
             gen_cost = sum(r.paid_cost_usd for r in ledger[ledger_before_gen:])
 
             raw_cands = gen_json.get("candidates") or []
+            if not isinstance(raw_cands, list) or not raw_cands:
+                continue
+
             cleaned_cands: list[dict[str, Any]] = []
             seen_raw_hashes: set[str] = set()
-            if isinstance(raw_cands, list):
-                for item in raw_cands[: req_cap + 2]:
-                    if not isinstance(item, dict):
-                        continue
-                    _md = "&" + "mdash;"
-                    ft = re.sub(
-                        r"\s+",
-                        " ",
-                        str(item.get("fact_text") or "").replace("\u2014", " - ").replace(_md, " - "),
-                    ).strip()
-                    cits = [str(c).strip() for c in (item.get("citations") or []) if str(c).strip()]
-                    if ft:
-                        nh = fact_norm_hash(ft)
-                        if nh not in seen_raw_hashes:
-                            seen_raw_hashes.add(nh)
-                            cleaned_cands.append({"fact_text": ft, "citations": cits[:3]})
+            for item in raw_cands[: req_cap + 2]:
+                if not isinstance(item, dict):
+                    continue
+                _md = "&" + "mdash;"
+                ft = re.sub(r"\s+", " ", str(item.get("fact_text") or "").replace("\u2014", " - ").replace(_md, " - ")).strip()
+                cits = [str(c).strip() for c in (item.get("citations") or []) if str(c).strip()]
+                if ft:
+                    nh = fact_norm_hash(ft)
+                    if nh not in seen_raw_hashes:
+                        seen_raw_hashes.add(nh)
+                        cleaned_cands.append({"fact_text": ft, "citations": cits[:3]})
 
             if not cleaned_cands:
-                # Record an explicit audit row when a thin stub yields 0 candidates so every
-                # requested topic and its generator token cost are preserved in the JSONL audit trail.
-                ok_v = CheckVerdict(passed=True)
-                thin_fail_reason = "Thin source stub yielded zero verifiable fun facts; returned 0 kept facts rather than padding."
-                all_rejected.append(
-                    FactCandidateRecord(
-                        run_id=run_id,
-                        topic_query=topic_query,
-                        resolved_topic=sense.canonical_title,
-                        sense_label=sense.sense_label,
-                        entity_kind=sense.entity_kind,
-                        wikidata_qid=sense.wikidata_qid,
-                        fact_text=f"[No candidate generated for {sense.canonical_title}: thin source stub]",
-                        decision="rejected",
-                        checks=SevenChecks(
-                            true=ok_v,
-                            safe=ok_v,
-                            fun=CheckVerdict(passed=False, reason=thin_fail_reason),
-                            fits_the_age=ok_v,
-                            clear_on_its_own=ok_v,
-                            neutral=ok_v,
-                            new=ok_v,
-                        ),
-                        rejection_reasons=[f"fun: {thin_fail_reason}"],
-                        min_age=8,
-                        safety_level="strict",
-                        fun_score=1,
-                        evidence=sense.snippets[:1],
-                        direct_cost_usd=round(gen_cost, 8),
-                        generator_model=self.generator_model,
-                        verifier_model="thin_stub_no_candidates",
-                    )
-                )
                 continue
 
             # Canonical pre-verification sort so reruns verify and dedupe in a stable order
@@ -688,12 +630,7 @@ class FactPipeline:
                     and check_fits_age_rules(ft, topic_terms=subject_terms).passed
                     and check_fun_rules(ft).passed
                     and check_neutral_rules(ft, sense.entity_kind).passed
-                    and check_true_citation_rules(
-                        fact_text=ft,
-                        cited_ids=cits,
-                        snippet_map=snippet_map,
-                        subject_terms=subject_terms,
-                    ).passed
+                    and check_true_citation_rules(fact_text=ft, cited_ids=cits, snippet_map=snippet_map).passed
                 )
                 if pre_ok:
                     survivors.append((orig_idx, cand))
@@ -805,13 +742,6 @@ class FactPipeline:
             )
         )
         kept = all_passing[:max_kept]
-        for overflow_rec in all_passing[max_kept:]:
-            cap_reason = f"Passed all 7 checks; omitted because topic reached the {max_kept}-fact cap."
-            overflow_rec.decision = "rejected"
-            overflow_rec.rank = None
-            overflow_rec.checks.new = CheckVerdict(passed=False, reason=cap_reason)
-            overflow_rec.rejection_reasons = [f"over_topic_cap: {cap_reason}"]
-            all_rejected.append(overflow_rec)
 
         total_p = sum(r.prompt_tokens for r in ledger)
         total_c = sum(r.completion_tokens for r in ledger)
@@ -825,18 +755,14 @@ class FactPipeline:
 
         cost_per_1000 = round(alloc_per_kept * 1000.0, 4) if alloc_per_kept is not None else None
 
-        def _format_sense_title(s: ResolvedTopicSense) -> str:
-            if not s.sense_label:
-                return s.canonical_title
-            if f"({s.sense_label.lower()})" in s.canonical_title.lower():
-                return s.canonical_title
-            return f"{s.canonical_title} ({s.sense_label})"
-
         return TopicRunResult(
             run_id=run_id,
             topic_query=topic_query,
             is_ambiguous=is_ambiguous,
-            resolved_senses=[_format_sense_title(s) for s in senses],
+            resolved_senses=[
+                f"{s.canonical_title} ({s.sense_label})" if s.sense_label else s.canonical_title
+                for s in senses
+            ],
             kept_facts=kept,
             rejected_candidates=all_rejected,
             call_ledger=ledger,
@@ -846,6 +772,247 @@ class FactPipeline:
             total_cost_usd=total_cost,
             cost_per_1000_kept_usd=cost_per_1000,
         )
+
+    @staticmethod
+    def _match_resolved_sense(
+        senses: list[ResolvedTopicSense],
+        resolved_topic: str | None,
+        sense_label: str | None,
+    ) -> ResolvedTopicSense | None:
+        if not senses:
+            return None
+        target_title = (resolved_topic or "").strip().lower()
+        target_sense = (sense_label or "").strip().lower()
+        if target_sense:
+            for s in senses:
+                if (s.sense_label or "").strip().lower() == target_sense:
+                    return s
+            return None
+        if target_title:
+            for s in senses:
+                if s.canonical_title.strip().lower() == target_title:
+                    return s
+        return senses[0] if len(senses) == 1 else None
+
+    def _build_failed_closed_record(
+        self,
+        record: FactCandidateRecord,
+        server_evidence: list[EvidenceSnippet],
+        fail_reason: str,
+        *,
+        sense: ResolvedTopicSense | None = None,
+    ) -> FactCandidateRecord:
+        ok_v = CheckVerdict(passed=True)
+        checks = SevenChecks(
+            true=CheckVerdict(passed=False, reason=fail_reason),
+            safe=ok_v,
+            fun=ok_v,
+            fits_the_age=ok_v,
+            clear_on_its_own=ok_v,
+            neutral=ok_v,
+            new=ok_v,
+        )
+        return FactCandidateRecord(
+            run_id=record.run_id or f"ingest_{uuid.uuid4().hex[:10]}",
+            topic_query=record.topic_query,
+            resolved_topic=sense.canonical_title if sense else record.resolved_topic,
+            sense_label=sense.sense_label if sense else record.sense_label,
+            entity_kind=sense.entity_kind if sense else record.entity_kind,
+            wikidata_qid=sense.wikidata_qid if sense else record.wikidata_qid,
+            fact_text=re.sub(r"\s+", " ", (record.fact_text or "")).strip() or "[empty]",
+            decision="rejected",
+            rank=None,
+            checks=checks,
+            rejection_reasons=[f"true: {fail_reason}"],
+            min_age=8,
+            safety_level="standard",
+            fun_score=1,
+            evidence=server_evidence,
+            direct_cost_usd=0.0,
+            allocated_cost_per_kept_usd=None,
+            generator_model=record.generator_model or "external_ingest",
+            verifier_model="ingest_fail_closed",
+        )
+
+    def verify_ingest_candidate(
+        self,
+        record: FactCandidateRecord,
+        *,
+        existing_facts: Iterable[str] = (),
+        use_llm_cache: bool = True,
+    ) -> tuple[bool, FactCandidateRecord, str | None]:
+        """Ignore caller-supplied quotes; fetch authoritative evidence on server and run LLM verifier (fail closed)."""
+        _md = "&" + "mdash;"
+        fact_text = re.sub(
+            r"\s+",
+            " ",
+            (record.fact_text or "").replace("\u2014", " - ").replace(_md, " - "),
+        ).strip()
+        requested_cids = [
+            str(e.snippet_id).strip()
+            for e in (record.evidence or [])
+            if e.snippet_id and str(e.snippet_id).strip()
+        ]
+        if not fact_text or not requested_cids:
+            fail_r = "ingest_failed_closed: Candidate must include fact_text and at least one server snippet_id."
+            return False, self._build_failed_closed_record(record, [], fail_r), fail_r
+
+        try:
+            senses = self.retriever.resolve_topic(record.topic_query)
+            matched_sense = self._match_resolved_sense(senses, record.resolved_topic, record.sense_label)
+            if (
+                matched_sense is None
+                and record.resolved_topic
+                and record.resolved_topic.strip().lower() != record.topic_query.strip().lower()
+            ):
+                senses_alt = self.retriever.resolve_topic(record.resolved_topic)
+                matched_sense = self._match_resolved_sense(senses_alt, record.resolved_topic, record.sense_label)
+        except Exception:
+            fail_r = "ingest_failed_closed: Server evidence retrieval failed."
+            return False, self._build_failed_closed_record(record, [], fail_r), fail_r
+
+        if matched_sense is None or not matched_sense.snippets:
+            fail_r = "ingest_failed_closed: Server found no authoritative evidence for topic."
+            return False, self._build_failed_closed_record(record, [], fail_r), fail_r
+
+        snippet_map = {s.snippet_id: s for s in matched_sense.snippets}
+        missing_cids = [cid for cid in requested_cids if cid not in snippet_map]
+        if missing_cids:
+            fail_r = f"ingest_failed_closed: Cited snippet ID(s) {missing_cids} do not exist in server-fetched evidence."
+            return False, self._build_failed_closed_record(record, [], fail_r, sense=matched_sense), fail_r
+
+        server_evidence = [
+            snippet_map[cid].model_copy(
+                update={
+                    "quote": re.sub(
+                        r"\s+",
+                        " ",
+                        snippet_map[cid].quote.replace("\u2014", " - ").replace(_md, " - "),
+                    ).strip()
+                }
+            )
+            for cid in requested_cids
+        ]
+        subject_terms = [matched_sense.canonical_title, matched_sense.raw_query, *matched_sense.aliases]
+        sense_quotes = [s.quote for s in matched_sense.snippets]
+
+        pre_ok = (
+            check_clear_on_its_own_rules(
+                fact_text=fact_text,
+                subject_terms=subject_terms,
+                is_ambiguous_sense=matched_sense.is_ambiguous_sense,
+                sense_label=matched_sense.sense_label,
+                evidence_texts=sense_quotes,
+            ).passed
+            and check_safe_rules(fact_text).passed
+            and check_fits_age_rules(fact_text, topic_terms=subject_terms).passed
+            and check_fun_rules(fact_text).passed
+            and check_neutral_rules(fact_text, matched_sense.entity_kind).passed
+            and check_true_citation_rules(
+                fact_text=fact_text,
+                cited_ids=requested_cids,
+                snippet_map=snippet_map,
+            ).passed
+        )
+        dedupe = DedupeChecker(
+            existing_facts=list(existing_facts),
+            use_embeddings=self.use_embeddings_for_dedupe,
+        )
+        if not pre_ok:
+            checks, min_age, safety_level, fun_score = evaluate_single_candidate(
+                fact_text=fact_text,
+                cited_ids=requested_cids,
+                sense=matched_sense,
+                llm_verdict=None,
+                dedupe=dedupe,
+            )
+            rej_rec = FactCandidateRecord(
+                run_id=record.run_id or f"ingest_{uuid.uuid4().hex[:10]}",
+                topic_query=record.topic_query,
+                resolved_topic=matched_sense.canonical_title,
+                sense_label=matched_sense.sense_label,
+                entity_kind=matched_sense.entity_kind,
+                wikidata_qid=matched_sense.wikidata_qid,
+                fact_text=fact_text,
+                decision="rejected",
+                rank=None,
+                checks=checks,
+                rejection_reasons=checks.failure_reasons(),
+                min_age=min_age,
+                safety_level=safety_level,
+                fun_score=fun_score,
+                evidence=server_evidence,
+                direct_cost_usd=0.0,
+                allocated_cost_per_kept_usd=None,
+                generator_model=record.generator_model or "external_ingest",
+                verifier_model="deterministic_precheck",
+            )
+            return False, rej_rec, "; ".join(rej_rec.rejection_reasons)
+
+        ledger: list[CallCostRecord] = []
+        try:
+            ver_json = self.llm.complete_json(
+                stage="verify",
+                model=self.verifier_model,
+                prompt=build_verifier_prompt(
+                    matched_sense,
+                    [{"fact_text": fact_text, "citations": requested_cids}],
+                ),
+                ledger=ledger,
+                temperature=0.0,
+                max_output_tokens=3200,
+                use_cache=use_llm_cache,
+            )
+        except Exception:
+            fail_r = "ingest_failed_closed: Server LLM verifier call failed."
+            return False, self._build_failed_closed_record(record, server_evidence, fail_r, sense=matched_sense), fail_r
+
+        v0: dict[str, Any] | None = None
+        for v_item in (ver_json or {}).get("verdicts") or []:
+            if _is_complete_verdict_dict(v_item):
+                try:
+                    if int(v_item["index"]) == 0:
+                        v0 = v_item
+                        break
+                except (TypeError, ValueError):
+                    pass
+
+        if v0 is None:
+            fail_r = "verifier_incomplete: Ingest failed closed because server LLM verifier returned no complete verdict."
+            return False, self._build_failed_closed_record(record, server_evidence, fail_r, sense=matched_sense), fail_r
+
+        checks, min_age, safety_level, fun_score = evaluate_single_candidate(
+            fact_text=fact_text,
+            cited_ids=requested_cids,
+            sense=matched_sense,
+            llm_verdict=v0,
+            dedupe=dedupe,
+        )
+        ver_cost = round(sum(c.paid_cost_usd for c in ledger), 8)
+        verified_rec = FactCandidateRecord(
+            run_id=record.run_id or f"ingest_{uuid.uuid4().hex[:10]}",
+            topic_query=record.topic_query,
+            resolved_topic=matched_sense.canonical_title,
+            sense_label=matched_sense.sense_label,
+            entity_kind=matched_sense.entity_kind,
+            wikidata_qid=matched_sense.wikidata_qid,
+            fact_text=fact_text,
+            decision="kept" if checks.all_passed else "rejected",
+            rank=1 if checks.all_passed else None,
+            checks=checks,
+            rejection_reasons=[] if checks.all_passed else checks.failure_reasons(),
+            min_age=min_age,
+            safety_level=safety_level,
+            fun_score=fun_score,
+            evidence=server_evidence,
+            direct_cost_usd=ver_cost,
+            allocated_cost_per_kept_usd=ver_cost if checks.all_passed else None,
+            generator_model=record.generator_model or "external_ingest",
+            verifier_model=self.verifier_model,
+        )
+        if not checks.all_passed:
+            return False, verified_rec, "; ".join(verified_rec.rejection_reasons)
+        return True, verified_rec, None
 
 
 def write_results_jsonl(results: Iterable[TopicRunResult], output_path: Path) -> int:

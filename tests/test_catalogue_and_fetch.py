@@ -8,7 +8,15 @@ from fastapi.testclient import TestClient
 from src.api import create_app
 from src.config import PROJECT_ROOT, Settings
 from src.db import LocalSQLiteBackend
-from src.models import CheckVerdict, EvidenceSnippet, FactCandidateRecord, SevenChecks
+from src.models import (
+    CallCostRecord,
+    CheckVerdict,
+    EvidenceSnippet,
+    FactCandidateRecord,
+    ResolvedTopicSense,
+    SevenChecks,
+)
+from src.pipeline import FactPipeline
 
 
 def _all_pass_checks() -> SevenChecks:
@@ -34,6 +42,7 @@ def _make_candidate(
     fun_score: int = 4,
     sense_label: str | None = None,
     qid: str = "Q1",
+    snippet_id: str = "S1",
 ) -> FactCandidateRecord:
     return FactCandidateRecord(
         run_id="run_test01",
@@ -52,7 +61,7 @@ def _make_candidate(
         fun_score=fun_score,
         evidence=[
             EvidenceSnippet(
-                snippet_id="S1",
+                snippet_id=snippet_id,
                 source_url="https://en.wikipedia.org/wiki/Test",
                 source_title=resolved_topic,
                 revision_or_qid="enwiki_rev:1",
@@ -66,11 +75,51 @@ def _make_candidate(
     )
 
 
+class _OfflineServerRetriever:
+    def __init__(self, senses: dict[str, list[ResolvedTopicSense]]) -> None:
+        self.senses = {k.lower(): v for k, v in senses.items()}
+
+    def resolve_topic(self, raw_query: str) -> list[ResolvedTopicSense]:
+        return self.senses.get(raw_query.strip().lower(), [])
+
+
+class _OfflineServerVerifierLLM:
+    def __init__(self, verdicts_by_text: dict[str, dict]) -> None:
+        self.verdicts_by_text = verdicts_by_text
+
+    def complete_json(self, *, stage: str, model: str, prompt: str, ledger: list[CallCostRecord], **_: object) -> dict:
+        assert stage == "verify"
+        ledger.append(
+            CallCostRecord(
+                stage="verify",
+                provider="groq",
+                model=model,
+                prompt_tokens=150,
+                completion_tokens=60,
+                total_tokens=210,
+                paid_cost_usd=0.00009,
+                succeeded=True,
+            )
+        )
+        for txt, v in self.verdicts_by_text.items():
+            if f'text="{txt}"' in prompt:
+                return {"verdicts": [{"index": 0, **v}]}
+        return {"verdicts": [{"index": 0, "failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4}]}
+
+
 class ExplodingPipeline:
-    """Guarantees GET /fetch never touches the LLM pipeline."""
+    """Guarantees GET /fetch never touches run_topic, while supporting offline server ingest verification."""
+
+    def __init__(self, delegate: FactPipeline | None = None) -> None:
+        self._delegate = delegate
 
     def run_topic(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         raise AssertionError("GET /fetch MUST NEVER invoke the LLM pipeline!")
+
+    def verify_ingest_candidate(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if self._delegate is None:
+            raise RuntimeError("No server verification delegate configured.")
+        return self._delegate.verify_ingest_candidate(*args, **kwargs)
 
 
 def _build_seeded_test_client(db_path: Path) -> tuple[TestClient, LocalSQLiteBackend]:
@@ -181,41 +230,63 @@ def test_best_first_per_reader_no_repeats_age_and_strictness_filters(tmp_path: P
     db_file = tmp_path / "filters.db"
     backend = LocalSQLiteBackend(db_file)
     backend.init_schema()
-    settings = Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file)
+    settings = Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file, cache_dir=tmp_path)
+    c1 = _make_candidate(
+        topic_query="wombat",
+        resolved_topic="Wombat",
+        fact_text="Wombats make cube-shaped poo that does not roll off rocks.",
+        min_age=6,
+        safety_level="standard",
+        fun_score=5,
+        snippet_id="S1",
+    )
+    c2 = _make_candidate(
+        topic_query="wombat",
+        resolved_topic="Wombat",
+        fact_text="Baby wombats stay inside a backward-facing pouch so dirt stays out.",
+        min_age=7,
+        safety_level="strict",
+        fun_score=4,
+        snippet_id="S2",
+    )
+    c3 = _make_candidate(
+        topic_query="wombat",
+        resolved_topic="Wombat",
+        fact_text="Wombat teeth grow continuously throughout life to handle tough grasses.",
+        min_age=10,
+        safety_level="strict",
+        fun_score=3,
+        snippet_id="S3",
+    )
+    wombat_sense = ResolvedTopicSense(
+        raw_query="wombat",
+        canonical_title="Wombat",
+        wikidata_qid="Q1",
+        aliases=["wombat", "wombats"],
+        snippets=[c1.evidence[0], c2.evidence[0], c3.evidence[0]],
+    )
+    delegate_pipe = FactPipeline(
+        settings=settings,
+        retriever=_OfflineServerRetriever({"wombat": [wombat_sense]}),  # type: ignore[arg-type]
+        llm_client=_OfflineServerVerifierLLM(
+            {
+                c1.fact_text: {"failed": {}, "min_age": 6, "safety_level": "standard", "fun_score": 5},
+                c2.fact_text: {"failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4},
+                c3.fact_text: {"failed": {}, "min_age": 10, "safety_level": "strict", "fun_score": 3},
+            }
+        ),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
     app = create_app(
         settings=settings,
         backend=backend,
-        pipeline=ExplodingPipeline(),  # type: ignore[arg-type]
+        pipeline=ExplodingPipeline(delegate_pipe),  # type: ignore[arg-type]
         auto_seed=False,
         use_embeddings_for_ingest_dedupe=False,
     )
     headers = {"X-Admin-Key": "secret_admin_key"}
     try:
         with TestClient(app) as client:
-            c1 = _make_candidate(
-                topic_query="wombat",
-                resolved_topic="Wombat",
-                fact_text="Wombats make cube-shaped poo that does not roll off rocks.",
-                min_age=6,
-                safety_level="standard",
-                fun_score=5,
-            )
-            c2 = _make_candidate(
-                topic_query="wombat",
-                resolved_topic="Wombat",
-                fact_text="Baby wombats stay inside a backward-facing pouch so dirt stays out.",
-                min_age=7,
-                safety_level="strict",
-                fun_score=4,
-            )
-            c3 = _make_candidate(
-                topic_query="wombat",
-                resolved_topic="Wombat",
-                fact_text="Wombat teeth grow continuously throughout life to handle tough grasses.",
-                min_age=10,
-                safety_level="strict",
-                fun_score=3,
-            )
             for c in (c3, c1, c2):
                 resp = client.post("/catalogue/ingest", json=c.model_dump(), headers=headers)
                 assert resp.status_code == 200
@@ -259,32 +330,54 @@ def test_near_duplicate_refusal_recall_tombstone_audit_and_restart_survival(tmp_
     # --- INSTANCE 1 (Before Restart) ---
     b1 = LocalSQLiteBackend(db_file)
     b1.init_schema()
+    f_orig = _make_candidate(
+        topic_query="octopus",
+        resolved_topic="Octopus",
+        fact_text="Octopuses have three hearts.",
+        fun_score=5,
+        snippet_id="S1",
+    )
+    f_second = _make_candidate(
+        topic_query="octopus",
+        resolved_topic="Octopus",
+        fact_text="Octopuses have eight arms lined with suction cups.",
+        fun_score=4,
+        snippet_id="S2",
+    )
+    f_near_dup = _make_candidate(
+        topic_query="octopus",
+        resolved_topic="Octopus",
+        fact_text="Octopus hearts: three of them.",
+        fun_score=4,
+        snippet_id="S1",
+    )
+    oct_sense = ResolvedTopicSense(
+        raw_query="octopus",
+        canonical_title="Octopus",
+        wikidata_qid="Q1",
+        aliases=["octopus", "octopuses"],
+        snippets=[f_orig.evidence[0], f_second.evidence[0]],
+    )
+    oct_delegate = FactPipeline(
+        settings=Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file, cache_dir=tmp_path),
+        retriever=_OfflineServerRetriever({"octopus": [oct_sense]}),  # type: ignore[arg-type]
+        llm_client=_OfflineServerVerifierLLM(
+            {
+                f_orig.fact_text: {"failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 5},
+                f_second.fact_text: {"failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4},
+                f_near_dup.fact_text: {"failed": {}, "min_age": 7, "safety_level": "strict", "fun_score": 4},
+            }
+        ),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
     app1 = create_app(
-        settings=Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file),
+        settings=Settings(admin_api_key="secret_admin_key", sqlite_db_path=db_file, cache_dir=tmp_path),
         backend=b1,
-        pipeline=ExplodingPipeline(),  # type: ignore[arg-type]
+        pipeline=ExplodingPipeline(oct_delegate),  # type: ignore[arg-type]
         auto_seed=False,
         use_embeddings_for_ingest_dedupe=False,
     )
     with TestClient(app1) as c_app1:
-        f_orig = _make_candidate(
-            topic_query="octopus",
-            resolved_topic="Octopus",
-            fact_text="Octopuses have three hearts.",
-            fun_score=5,
-        )
-        f_second = _make_candidate(
-            topic_query="octopus",
-            resolved_topic="Octopus",
-            fact_text="Octopuses have eight arms lined with suction cups.",
-            fun_score=4,
-        )
-        f_near_dup = _make_candidate(
-            topic_query="octopus",
-            resolved_topic="Octopus",
-            fact_text="Octopus hearts: three of them.",
-            fun_score=4,
-        )
 
         # Auth check: ingest without X-Admin-Key is blocked
         assert c_app1.post("/catalogue/ingest", json=f_orig.model_dump()).status_code == 401
@@ -354,8 +447,12 @@ def test_reviewer_key_permissions_cached_generate_rate_limits_and_llm_free_fetch
     from src.models import TopicRunResult
 
     class SpyPipeline:
-        def __init__(self) -> None:
+        def __init__(self, ingest_delegate: FactPipeline) -> None:
             self.called_topics: list[str] = []
+            self._ingest_delegate = ingest_delegate
+
+        def verify_ingest_candidate(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            return self._ingest_delegate.verify_ingest_candidate(*args, **kwargs)
 
         def run_topic(self, topic_query: str, **_: object) -> TopicRunResult:
             self.called_topics.append(topic_query)
@@ -380,14 +477,36 @@ def test_reviewer_key_permissions_cached_generate_rate_limits_and_llm_free_fetch
     db_file = tmp_path / "reviewer_guard.db"
     backend = LocalSQLiteBackend(db_file)
     backend.init_schema()
-    spy = SpyPipeline()
     settings = Settings(
         admin_api_key="strong_admin_secret",
         reviewer_api_key="separate_reviewer_secret",
         reviewer_max_generates_per_hour=2,
         reviewer_max_generates_per_day=5,
         sqlite_db_path=db_file,
+        cache_dir=tmp_path,
     )
+    koala_sense = ResolvedTopicSense(
+        raw_query="koala",
+        canonical_title="Koala",
+        wikidata_qid="Q1",
+        aliases=["koala", "koalas"],
+        snippets=[
+            EvidenceSnippet(
+                snippet_id="S1",
+                source_url="https://en.wikipedia.org/wiki/Koala",
+                source_title="Koala",
+                revision_or_qid="enwiki_rev:1",
+                quote="Koalas sleep up to twenty hours a day in eucalyptus trees.",
+            )
+        ],
+    )
+    koala_delegate = FactPipeline(
+        settings=settings,
+        retriever=_OfflineServerRetriever({"koala": [koala_sense]}),  # type: ignore[arg-type]
+        llm_client=_OfflineServerVerifierLLM({}),  # type: ignore[arg-type]
+        use_embeddings_for_dedupe=False,
+    )
+    spy = SpyPipeline(koala_delegate)
     app = create_app(
         settings=settings,
         backend=backend,
