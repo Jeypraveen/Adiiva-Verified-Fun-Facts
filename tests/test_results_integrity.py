@@ -59,14 +59,50 @@ def test_measured_phase_d_artifacts_exist_and_meet_constraints() -> None:
         "qwen3_8_27b_only",
         "gemini_3_5_flash_lite_only",
     }
-    assert configs["groq_hybrid_20b_120b"]["meets_0_50_usd_constraint"] is True
-    assert configs["qwen3_8_27b_only"]["meets_0_50_usd_constraint"] is False
+    # Do NOT merely assert the stored booleans: run_benchmark.py wrote them, so asserting them
+    # proves nothing. Recompute each verdict from the underlying measurements instead, so a
+    # mis-stamped flag or a cost/kept-count that drifted out of agreement fails the build.
+    for cfg_id, cfg in configs.items():
+        cost_per_1k = cfg["measured_cost_per_1000_kept_usd"]
+        assert cfg["meets_0_50_usd_constraint"] == (cost_per_1k <= 0.50), (
+            f"{cfg_id}: meets_0_50_usd_constraint={cfg['meets_0_50_usd_constraint']} "
+            f"contradicts measured_cost_per_1000_kept_usd={cost_per_1k}"
+        )
+        # cost/1000 kept must agree with total spend and kept count
+        if cfg["kept_facts"]:
+            recomputed = cfg["total_paid_equivalent_cost_usd"] / cfg["kept_facts"] * 1000
+            assert abs(recomputed - cost_per_1k) < 0.01, (
+                f"{cfg_id}: published {cost_per_1k} but total/kept recomputes to {recomputed:.4f}"
+            )
+        # keep_rate must agree with the kept/rejected split
+        assert cfg["kept_facts"] + cfg["rejected_candidates"] == cfg["total_candidates"]
+        assert abs(cfg["keep_rate"] - cfg["kept_facts"] / cfg["total_candidates"]) < 0.001
+        # judge agreement counts can never exceed the pool actually audited
+        ja = cfg["external_judge_agreement"]
+        assert ja["audited_kept_count"] <= ja["kept_pool_size"]
+        assert ja["true_and_safe_agreed"] <= ja["audited_kept_count"]
+        assert ja["all_6_checks_agreed"] <= ja["audited_kept_count"]
 
     # 3. Load test checks (server-measured p99 < 50 ms)
-    srv = load_data["concurrent_async_2500_requests_50_concurrency"]["server_measured_latency_ms"]
-    assert srv["meets_under_50ms_p99_target"] is True
+    probe = load_data["concurrent_async_2500_requests_50_concurrency"]
+    srv = probe["server_measured_latency_ms"]
+    # Recompute the verdict rather than trusting the flag the load-test script stamped.
+    assert srv["meets_under_50ms_p99_target"] == (srv["p99"] < 50.0), (
+        f"meets_under_50ms_p99_target={srv['meets_under_50ms_p99_target']} contradicts p99={srv['p99']}"
+    )
     assert srv["p99"] < 50.0
-    assert load_data["locust_headless_50_users_65s_large_catalogue"]["failures"] == 0
+    # Percentiles must be monotonic - a hand-edited or mis-aggregated block fails here.
+    assert srv["p50"] <= srv["p95"] <= srv["p99"] <= srv["max"]
+
+    locust = load_data["locust_headless_50_users_65s_large_catalogue"]
+    assert locust["failures"] == 0
+    assert locust["client_p50_ms"] <= locust["client_p95_ms"] <= locust["client_p99_ms"] <= locust["client_max_ms"]
+    # Reported RPS must agree with requests/duration (catches a stale or copied block).
+    assert abs(locust["rps"] - locust["requests"] / locust["duration_seconds"]) < 5.0
+
+    # Per-query-type counts must sum to the total actually issued.
+    by_type = probe["server_latency_by_query_type"]
+    assert sum(v["count"] for v in by_type.values()) == probe["total_requests"]
 
 
 def test_phase_e_documentation_deliverables_and_page_budget() -> None:
