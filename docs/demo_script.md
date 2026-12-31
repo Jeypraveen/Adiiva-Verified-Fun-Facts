@@ -1,65 +1,61 @@
 # 5-Minute Demo Video Script (Target Runtime: 4:35)
 
-> **Recording Setup**: Split screen - **Terminal** on the left (server + `curl` / CLI), **Browser (`http://127.0.0.1:8000/docs` or deployed Render URL)** on the right. Ensure `.env` keys are NEVER opened or echoed on screen.
+> **Recording Setup**: Split screen - **Terminal** on the left (`curl` / CLI), **Browser (`https://adiiva-verified-fun-facts.onrender.com` playground and `/docs`)** on the right. Never open or echo `.env` on screen.
 
 ---
 
-## `[0:00 – 0:30]` 1. Goal & Two-Path Architecture (30s)
-- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. The system splits into two decoupled paths: Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.16 to $0.19` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory SymSpell/alias cache and durable Turso Cloud SQLite, serving p99 fetches in `11 milliseconds`."*
-- **Show**: Briefly flash the Mermaid diagram in [docs/design_note.md](file:///c:/PRO-CERT/Adiiva/docs/design_note.md).
+## `[0:00 - 0:30]` 1. Goal & Two-Path Architecture (30s)
+- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.31 to $0.34` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite, serving `p99` server fetches in `34.9 milliseconds` under `1,412 RPS` local load and `44.8 milliseconds` live on Render + Turso."*
+- **Show**: Flash the Mermaid diagram in [design_note.md](design_note.md).
 
 ---
 
-## `[0:30 – 2:00]` 2. Part 1 Live: Topic Through Generate & Verify (90s)
-- **Run in Terminal** (live topic + thin-topic contrast):
+## `[0:30 - 2:00]` 2. Part 1 Live: Topic Through Generate & Verify (90s)
+- **Run in Terminal** (or via `POST /generate` in the live playground):
   ```powershell
   python -m scripts.generate_samples --topics "Mercury" "Pterostichus ebeninus" --output .cache/demo_run.jsonl
   ```
 - **Show & Explain**:
-  1. **Preflight token guard**: Point out how `Mercury` resolves via Wikidata/Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while `Pterostichus ebeninus` resolves to a one-line Wikidata stub ("species of insect") and the generator returns 0 candidates.
+  1. **Sense-split vs. thin-topic contrast**: `Mercury` splits via Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while obscure beetle `Pterostichus ebeninus` resolves to a 1-line Wikidata description and emits **`0` candidates** (`$0.000158` spent, zero padding).
   2. **Inspect one kept JSONL record & one rejected record**:
      ```powershell
-     python -c "import json; lines=[json.loads(l) for l in open('.cache/demo_run.jsonl',encoding='utf-8')]; print(json.dumps(lines[0], indent=2)); print(json.dumps([x for x in lines if x['decision']=='rejected'][0], indent=2))"
+     python -c "import json; lines=[json.loads(l) for l in open('samples/ten_topics.jsonl',encoding='utf-8')]; print(json.dumps(lines[0], indent=2)); print(json.dumps([x for x in lines if x['decision']=='rejected'][0], indent=2))"
      ```
   3. **Highlight**:
-     - Multi-citation evidence (`S7`, `S8`) with exact Wikipedia `revid` and verbatim quotes inside `<untrusted_evidence_data>`.
-     - All **7 check verdicts** (`true, safe, fun, fits_the_age, clear_on_its_own, neutral, new`), `min_age`, `safety_level`, `fun_score`, and exact `allocated_cost_per_kept_usd`.
-     - Rejected candidate showing its specific recorded failure reason.
-     - `Pterostichus ebeninus` returning **`0` kept facts** - zero padding when evidence is thin.
+     - Section-scoped evidence quotes (`[Section Heading]`) with pinned Wikipedia `revid` inside `<untrusted_evidence_data>`.
+     - All **7 check verdicts** (`true, safe, fun, fits_the_age, clear_on_its_own, neutral, new`), `min_age`, `safety_level`, `fun_score`, and `allocated_cost_per_kept_usd`.
+     - Explicit failure reasons on rejected candidates (plus `over_topic_cap` when >10 candidates pass).
 
 ---
 
-## `[2:00 – 3:45]` 3. Part 2 Live: Store, Match, Filter, Dedupe, Recall & Audit (105s)
-- **Show live API** (either deployed Render URL or `uvicorn src.api:app --port 8000`):
-  1. **Synonym & Short-Word 1-Letter Typo Matching (`"cow"` and `"cwo"` $\rightarrow$ `Cattle`)**:
+## `[2:00 - 3:45]` 3. Part 2 Live on Render + Turso: Match, Filter, Dedupe, Recall & Audit (105s)
+- **Run against `https://adiiva-verified-fun-facts.onrender.com`**:
+  1. **Synonym & Short-Word 1-Letter Typo Matching (`"cow"` and `"cwo"` -> `Cattle`)**:
      ```powershell
-     curl.exe -s "http://127.0.0.1:8000/fetch?topic=cow&reader_id=demo_kid_1&limit=2"
-     curl.exe -s "http://127.0.0.1:8000/fetch?topic=cwo&reader_id=demo_kid_1&limit=2"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=cow&reader_id=demo_kid_1&limit=2"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=cwo&reader_id=demo_kid_1&limit=1"
      ```
-     - Point out: `"cow"` and 1-letter typo `"cwo"` both resolve to `Cattle`, facts return **best first** (`fun_score DESC`), **zero facts repeat** for `demo_kid_1` across the two calls, and `server_latency_ms` is `< 2 ms`.
+     - Point out: `"cow"` and 1-letter typo `"cwo"` resolve to `Cattle`, facts return **best first** (`fun_score DESC`), **zero facts repeat** for `demo_kid_1` (atomic `INSERT OR IGNORE ... RETURNING` claim in Turso), and `server_latency_ms` stays under `50 ms`.
   2. **Ambiguous Name + Sense & Age/Strictness Filter (`"Mercury"`)**:
      ```powershell
-     curl.exe -s "http://127.0.0.1:8000/fetch?topic=Mercury&sense=planet&age_band=9-12&strictness=strict&reader_id=demo_kid_2"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=Mercury&sense=planet&age_band=9-12&strictness=strict&reader_id=demo_kid_2"
      ```
      - Point out `ambiguous: true`, `available_senses: ["element", "mythology", "planet"]`, and sense-filtered planetary facts.
-  3. **Fast Non-Blocking Miss Path (`< 0.1 ms`, Zero Wait)**:
+  3. **Non-Blocking Unknown-Topic Miss Path (`"dog"`, Zero LLM Calls)**:
      ```powershell
-     curl.exe -s "http://127.0.0.1:8000/fetch?topic=dog&reader_id=demo_kid_2"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=dog&reader_id=demo_kid_2"
      ```
-     - Point out: Valid-word guard prevents 3-letter `"dog"` from fuzzy-colliding with `"cow"`, returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
-  4. **Audit & Instant Recall With Recorded Reason**:
-     - Copy one `fact_id` from step 1, inspect `GET /facts/{fact_id}/audit`, then recall it:
+     - Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`queued_for_generation: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
+  4. **Public Fact Audit & Admin Recall With Recorded Reason**:
      ```powershell
-     curl.exe -s "http://127.0.0.1:8000/facts/<FACT_ID>/audit"
-     curl.exe -s -X POST "http://127.0.0.1:8000/facts/<FACT_ID>/recall" -H "X-Admin-Key: local_dev_admin_key" -H "Content-Type: application/json" -d "{\"reason\": \"Demo recall: verifying instant tombstone pull\"}"
-     curl.exe -s "http://127.0.0.1:8000/facts/<FACT_ID>/audit"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/<FACT_ID>/audit"
      ```
-     - Point out `status: "recalled"`, recorded recall reason + timestamp, and that a fresh reader `demo_kid_3` no longer receives the pulled fact (persisted durably in Turso Cloud SQLite across restarts).
+     - Show stored evidence, 7 checks, cost, and explain how `POST /facts/<FACT_ID>/recall` marks `status: "recalled"` with a durable reason in Turso and holds any future ingest citing that recalled evidence.
 
 ---
 
-## `[3:45 – 4:35]` 4. Benchmark, Evaluation & Honest Failure Modes (50s)
-- **Show** [docs/evaluation_and_benchmark.md](file:///c:/PRO-CERT/Adiiva/docs/evaluation_and_benchmark.md):
-  - **4-Model Benchmark**: `gpt-oss-20b + gpt-oss-120b` (`$0.19/1K`, `910 ms`/call, `0` thin-topic leaks) vs `20B` solo (`3` leaks on *Llanfair Kilgeddin*), `gemini-3.5-flash-lite` (`$0.5024/1K`, fails cap), and `qwen/qwen3.8-27b` (`$1.90/1K`, fails cap).
-  - **Measured Evaluation**: `92.65%` external `gemini-3.8-flash` True+Safe judge agreement, `88.89%` Recall on real rejected candidates, `1,864 RPS` Locust throughput with `11.1 ms` server p99.
-  - **What does not work yet**: Call out verifier `max_output_tokens` truncation on reasoning spikes, `fun_score=3` encyclopedic leniency, and high-cosine distinct awards (`eight Ballon d'Or` vs `FIFA eight times`).
+## `[3:45 - 4:35]` 4. Benchmark, Evaluation & Honest Failure Modes (50s)
+- **Show** [evaluation_and_benchmark.md](evaluation_and_benchmark.md):
+  - **4-Model Benchmark**: `gpt-oss-20b` solo (`$0.1756/1K`, `94.20%` True+Safe, `43.48%` All-6) matched or beat the deployed `20b + 120b` hybrid (`$0.3109/1K`, `93.22%` True+Safe, `42.37%` All-6) at lower cost, while `qwen/qwen3.8-27b` (`$1.6159/1K`) and `gemini-3.5-flash-lite` (`$0.6957/1K`) exceeded the `$0.50/1K` cap.
+  - **Measured Evaluation**: `89.86%` (`62/69`) True+Safe and `34.78%` (`24/69`) All-6 external `gemini-3.8-flash` judge agreement, `66.67%` (`24/36`) content recall, `80.83%` directional (`82.83%` symmetric) uncached rerun overlap, and `1,411.7 RPS` / `34.9 ms` server `p99` over `25,069` facts locally (`44.8 ms` server `p99` live on Render + Turso).
+  - **What does not work yet**: Call out `fun_score = 3` leniency (including *Llanfair Kilgeddin* village padding), the `7 / 69` True/Safe slips (dropped hedges and 1 octopus `gonad` anatomy fact), scaled-number normalization (`"46 to 70 million"`), and low `min_age = 6` count (`2 / 69`).

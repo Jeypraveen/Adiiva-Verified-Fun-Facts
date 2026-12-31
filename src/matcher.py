@@ -2,7 +2,7 @@
 
 Handles all four matching cases required by docs/requirements.md Section 4:
 1. Plurals & articles ("volcanoes" -> volcano, "the moon" -> moon, "cows" -> cow).
-2. Synonyms & everyday names ("cow", "bull" -> cattle; "quicksilver" -> mercury element;
+2. Synonyms & everyday names ("cow" -> cattle; "quicksilver" -> mercury element;
    "messi", "leo messi" -> Lionel Messi; "vinayaka" -> Ganesha).
 3. Misspellings, including 1-letter errors in short 3-4 letter words ("cwo" -> cow,
    "mon" -> moon, "octupus" -> octopus), via a SymSpell symmetric-delete hash index

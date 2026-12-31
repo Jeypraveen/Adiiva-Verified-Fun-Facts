@@ -1,131 +1,133 @@
 # Measured Evaluation, Model Benchmark & What Does Not Work Yet
 
-> **Epistemic Honesty Note**: Every metric in this document is **measured from logged pipeline runs** committed in [results/evaluation_results.json](file:///c:/PRO-CERT/Adiiva/results/evaluation_results.json), [results/benchmark_results.json](file:///c:/PRO-CERT/Adiiva/results/benchmark_results.json), [results/load_test_results.json](file:///c:/PRO-CERT/Adiiva/results/load_test_results.json), and [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl). Per assignment rules (*"No checking or labelling of facts by hand"*), external quality audits use `gemini-3.8-flash` (never used inside the pipeline) and are reported strictly as **judge agreement**, never claimed as human ground truth. Note that [samples/ten_topics.jsonl](file:///c:/PRO-CERT/Adiiva/samples/ten_topics.jsonl) and the external judge-agreement numbers come from the pipeline before Fix 1 (`temperature=0.1`, unbatched verifier), whereas Fix 1 (`temperature=0.0`, batched verifier with missing-verdict retry) was validated by the separate `Run A` versus `Run B` rerun, whose overlap (`97.44%` symmetric, `100.0%` directional) is a semantic measure (`cosine >= 0.78`) on 3 topics.
+> **Epistemic Honesty Note**: Every metric in this document is taken directly from the committed run artifacts in [../results/evaluation_results.json](../results/evaluation_results.json), [../results/benchmark_results.json](../results/benchmark_results.json), [../results/load_test_results.json](../results/load_test_results.json), [../samples/ten_topics.jsonl](../samples/ten_topics.jsonl), and [../samples/ten_topics_run_summary.json](../samples/ten_topics_run_summary.json). Per assignment rules (*"No checking or labelling of facts by hand"*), external quality audits use `gemini-3.8-flash` (never used inside the pipeline) and are reported strictly as **judge agreement**, never human ground truth. All sample, evaluation, and benchmark artifacts were generated after Fix 1 (`temperature=0.0`, chunked `verifier_batch_size=7` with missing-verdict retry).
 
 ---
 
 ## 1. Deliverable #6 - Measured Pipeline Evaluation
 
 ### 1.1 Precision & Recall via External Cross-Provider Judge Agreement (`gemini-3.8-flash`)
-All **94 candidates** produced by the primary pipeline (`openai/gpt-oss-20b` Generator + `openai/gpt-oss-120b` Verifier) across the 10 sample topics (`68` kept facts, `26` rejected candidates) were audited blind by **Google `gemini-3.8-flash`** given each candidate's cited snippets and surrounding Wikipedia extract context (`34,572` judge tokens):
+Across the 10 sample topics in [../samples/ten_topics.jsonl](../samples/ten_topics.jsonl) (`111` total candidates: `69` kept facts, `42` rejected candidates; `0` candidates emitted on thin beetle stub *Pterostichus ebeninus*), `gemini-3.8-flash` audited **`69 / 69` (`100%`) of kept facts** and **`36 / 40` (`90%`) of non-duplicate content-rejected candidates** before pausing on a checkpoint timeout/quota boundary (`4` content-rejected items unjudged; `30,600` judge tokens recorded in the evaluation run):
 
-| Evaluation Measure (`samples/ten_topics.jsonl`) | Measured Value | Raw Counts |
+| Evaluation Measure (`samples/ten_topics.jsonl`) | Measured Value | Raw Audited Counts |
 | :--- | ---: | :--- |
-| **Judge-Agreement Precision (True & Safe)** | **92.65%** | `63 / 68` kept facts confirmed both True and Safe |
-| **Judge-Agreement Precision (All 6 Content Checks)** | **47.06%** | `32 / 68` kept facts (31 of 36 disagreements were on `fun` strictness) |
-| **Judge-Agreement Recall (Real Rejected Content Pool)** | **88.89%** | `4` good facts thrown away (`FN`) out of `22` non-duplicate rejections (`32 / (32 + 4)`) |
-| **Near-Duplicates Correctly Stopped (`New`)** | **4 / 4** | Excluded from content-recall denominator (`cosine >= 0.86`) |
+| **Judge-Agreement Precision (True & Safe)** | **89.86%** | `62 / 69` kept facts (`69 / 69` kept audited) |
+| **Judge-Agreement Precision (All 6 Content Checks)** | **34.78%** | `24 / 69` kept facts (`fun` was the main disagreement) |
+| **Judge-Agreement Recall (Audited Rejected Content Pool)** | **66.67%** | `24` agreed rejections (`TN`) vs `12` good facts thrown away (`FN`) across `36 / 40` audited content rejections (`24 / (24 + 12)`) |
+| **Near-Duplicates Excluded From Content-Recall Pool (`New`)** | **2** | `42` total rejections minus `2` `new`-only duplicates = `40` content rejections |
 
-#### The 5 Kept Facts Where `gemini-3.8-flash` Disagreed on True or Safe (`5 / 68 = 7.35%`)
-1. `volcanoes`: *"The Pacific Ring of Fire is a chain of volcanoes that circles the Pacific Ocean and is famous for its powerful eruptions."* - Cited snippet `S3` mentioned convergent plates and violent eruptions, not `"circles the Pacific Ocean"` (generator blended mild background knowledge).
-2. `the moon`: *"The Moon's gravity pulls Earth, creating tides that keep the Moon locked to Earth."* - Reversed causal nuance (`S5` states tidal forces both drive Earth's tides and tidally locked the Moon).
-3. `the moon`: *"The Moon's gravity is about half that of Mars, making it lighter than many planets."* - Conflated surface gravity with mass/weight (`"lighter"`).
-4. `fireworks`: *"A skyrocket is a firework that propels itself into the sky using its own engine."* - `S7` says `"own propulsion"`, whereas `"engine"` over-mechanizes a solid rocket motor.
-5. `Godzilla`: *"Godzilla was created as a metaphor for nuclear weapons after the Hiroshima and Nagasaki bombings."* - Factually supported by `S7`, but `gemini-3.8-flash` flagged atomic bombings as emotionally heavy for ages 6–8 (`safe` / `fits_the_age`).
+- **`fun_score` Distribution vs. External Judge**:
+  - Kept facts scored `fun_score = 3` (`37` facts): judge passed `fun` on **`13 / 37` (`35.14%`)** and failed `24`.
+  - Kept facts scored `fun_score = 4` (`32` facts): judge passed `fun` on **`20 / 32` (`62.50%`)** and failed `12`.
 
-#### The 4 Good Facts Thrown Away (`FN`, Explaining `88.89%` Recall)
-1. `Mercury`: *"In Roman mythology, the god Mercury was often shown holding a caduceus with two snakes."* - Rejected by `$0` number guard because generator cited `["S5"]` (*"holding the caduceus"*) while omitting `["S6"]` (*"intertwined snakes"*).
-2. `fireworks`: *"Fireworks are low explosive devices that light up the sky for fun."* - `120B` verifier rejected `"for fun"` as an unstated paraphrase of `S1` (`"entertainment purposes"`).
-3. `the moon`: *"The Moon's mass is only 1.2% of Earth's, making it a small satellite planet."* - Rejected on `fun_score = 2/5`.
-4. `cow`: *"Miniature Zebu are kept as pets."* - Rejected by `clear_on_its_own` subject-match rule because `"Zebu"` did not match `"cow"`/`"cattle"` tokens directly.
+#### All 7 Kept Facts Where `gemini-3.8-flash` Disagreed on True or Safe (`7 / 69 = 10.14%`)
+1. `octopus`: *"The largest known octopus species is the giant Pacific octopus."* - Failed `true`: dropped hedge (*"often cited as the largest"* in snippet).
+2. `octopus`: *"Octopuses have only one gonad, either a testis or an ovary, located at the back."* - Failed `safe` and `fits_the_age`: reproductive anatomy terms (`gonad`, `testis`, `ovary`) unsuitable for ages 6-12 despite passing the pipeline as `strict` (`min_age=9`).
+3. `Mercury`: *"The metal element mercury can be found in old Egyptian tombs dating back to 1500 BC."* - Failed `true`: snippet says mercury *was* found in tombs, not that it *can be found* today.
+4. `Godzilla`: *"Godzilla's first film used miniature sets at 1/25-1/50 scale and 240 fps to make the monster look huge."* - Failed `true` and `fits_the_age`: snippet describes series suitmation scale/frame rate generally rather than strictly the first film, plus technical ratios.
+5. `Godzilla`: *"Godzilla's size changes in each film, from 50 m to over 100 m tall."* - Failed `true` and `fun`: snippet says size changes across incarnations/films, not literally in *each* film.
+6. `Ganesha`: *"Ganesha's name means 'leader of the group' in Sanskrit."* - Failed `true` and `fun`: snippet defines the title *Ganapati* (*"ruler/lord of the group"*), not *Ganesha* directly. *(Note: the judge also failed `neutral` on kept fact `"Ganesha is known as the Lord of Obstacles, removing both material and spiritual barriers."`)*
+7. `cow`: *"Cattle sleep only about four hours a day, so they're very active during the rest of the time."* - Failed `true`: appended unsupported clause (*"so they're very active during the rest of the time"*).
+
+#### Examples of the 12 Audited Rejected Facts Where the Judge Disagreed (`FN`, Explaining `66.67%` Recall)
+- **Strict number-format & scope vetoes (`true`)**: *"The planet Mercury has the most eccentric orbit of all the planets, swinging 46 to 70 million km from the Sun."* (`['46', '70']` vetoed against `46,000,000` / `70,000,000` in snippet); *"Godzilla's name may come from a Toho employee nicknamed Gujira, a mix of gorilla and whale."* (verifier rejected valid `"may"` hedge); *"The giant Pacific octopus can weigh up to 50 kg and stretch its arms 4.8 m wide."* (`arm span` vs `arm width`); *"Five retroreflectors on the Moon let scientists measure its distance with lasers."*
+- **Deterministic fiction-framing & subject-naming vetoes (`neutral`, `clear_on_its_own`)**: *"Godzilla is called the King of the Monsters, a title first used in the 1956 American version."* and *"In 1964, Godzilla became a hero after fighting the giant monster King Ghidorah."* (missing explicit `"film"`/`"movie"` keyword); *"During the Han dynasty, people threw bamboo stems into a fire to produce an explosion with a loud sound."* (did not include the word `"firework"`).
 
 #### What Automated Judge Agreement Can and Cannot Prove
-- **Can prove**: Cross-architecture consistency against retrieved evidence, resistance to numerical fabrication, structural rule compliance ($\le 140$ chars, single sentence), and relative false-rejection rates without human labelling.
-- **Cannot prove**: Errors present in Wikipedia/Wikidata itself, correlated blind spots shared by frontier LLMs, or real comprehension and recess-repeatability among actual 6-to-12-year-old children.
+- **Can prove**: Cross-family entailment consistency against cited snippets, numerical/structural rule compliance (`<= 140` chars, single sentence), and automated false-rejection patterns without hand labelling.
+- **Cannot prove**: Accuracy of Wikipedia/Wikidata itself, shared blind spots across LLMs, or actual comprehension and excitement among real 6-to-12-year-old readers.
 
 ---
 
 ### 1.2 Cost per 1,000 Kept Facts & Where the Money Goes
-Across the 10 sample topics (`68` kept facts, `26` rejected candidates, `30,896` total tokens including `4,453` reasoning tokens, `$0.011039` total paid-equivalent spend at published Groq rates):
+Across the 10 sample topics (`69` kept, `42` rejected, `71,393` total tokens: `57,012` prompt + `14,381` completion including `8,157` reasoning tokens; `$0.023498` total paid-equivalent spend at published Groq rates, including `$0.000158` / `891` tokens on `0`-fact thin topic *Pterostichus ebeninus*):
 
-- **Measured All-In Cost**: **`$0.1623` per 1,000 kept facts** on the 10-topic sample artifact (**3.08$\times$ under the `$0.50` target**, all rejected candidates and the 0-fact thin topic *Pterostichus ebeninus* included; `$0.1900 / 1,000` on the 8-topic hard-case benchmark). After splitting >7-survivor verifier calls into `verifier_batch_size=7` chunks (`max_output_tokens=3200`) to eliminate reasoning truncation, 6 live uncached runs across `Godzilla`, `octopus`, and `the moon` (`45` kept facts, `22,264` tokens, `$0.008817`) measured **`$0.1959` per 1,000 kept facts** (`+$0.0589 / 1,000` vs `$0.1370 / 1,000` on those same 3 rich topics unchunked, still **2.55$\times$ under `$0.50`**).
+- **Measured All-In Sample Cost**: **`$0.3406` per 1,000 kept facts** (**31.9% under the `$0.50` cap**, everything included; `$0.3109 / 1,000` on the 8-topic benchmark; `$0.2727 / 1,000` on the 6-run uncached 3-topic comparability test, `-$0.0280 / 1,000` vs `$0.3007 / 1,000` on those same 3 topics in `ten_topics.jsonl`).
 
-| Pipeline Cost Component | Cost per 1,000 Kept Facts (USD) | Share of Total Spend |
+| Pipeline Cost Component (`results/evaluation_results.json`) | Cost per 1,000 Kept Facts (USD) | Share of Total Spend |
 | :--- | ---: | ---: |
-| **Generator Input** (`openai/gpt-oss-20b` @ `$0.17/1M`) | \$0.0245 | 15.1% |
-| **Generator Visible JSON Output** (`openai/gpt-oss-20b` @ `$0.36/1M`) | \$0.0147 | 9.1% |
-| **Generator Reasoning Tokens** (`openai/gpt-oss-20b` @ `$0.36/1M`) | \$0.0028 | 1.7% |
-| **Verifier Input** (`openai/gpt-oss-120b` @ `$0.33/1M`) | \$0.0567 | 34.9% |
-| **Verifier Visible JSON Output** (`openai/gpt-oss-120b` @ `$0.71/1M`) | \$0.0226 | 13.9% |
-| **Verifier Reasoning Tokens** (`openai/gpt-oss-120b` @ `$0.71/1M`) | **\$0.0410** | **25.3%** |
-| **Wikipedia/Wikidata Retrieval + Local `bge-small` ONNX Dedupe** | \$0.0000 | 0.0% |
-| **Total All-In Measured Cost** | **\$0.1623** | **100.0%** |
+| **Generator Input** (`openai/gpt-oss-20b`) | `$0.0644` | 18.9% |
+| **Generator Visible JSON Output** (`openai/gpt-oss-20b`) | `$0.0183` | 5.4% |
+| **Generator Reasoning Tokens** (`openai/gpt-oss-20b`) | `$0.0017` | 0.5% |
+| **Verifier Input** (`openai/gpt-oss-120b`) | `$0.1476` | 43.3% |
+| **Verifier Visible JSON Output** (`openai/gpt-oss-120b`) | `$0.0280` | 8.2% |
+| **Verifier Reasoning Tokens** (`openai/gpt-oss-120b`) | **`$0.0805`** | **23.6%** |
+| **Wikipedia/Wikidata Retrieval + Local `bge-small` ONNX Dedupe** | `$0.0000` | 0.0% |
+| **Total All-In Measured Sample Cost** | **`$0.3406`** | **100.0%** |
 
-- **Key Cost Insights**:
-  - **Verifier dominates (`74.1%`)**, and **internal reasoning tokens account for `27.0%` of total cost** even at `reasoning_effort="low"`.
-  - **Deterministic `$0` pre-checks stopped `16 / 26` (`61.5%`) of rejected candidates** *before* calling `gpt-oss-120b`.
-  - **`79.2%`** of spend went directly to kept candidates; **`20.8%`** went to rejected candidates and thin-topic exploration.
+- **Cost Split**: Generator `24.8%`, Verifier `75.2%`; internal reasoning tokens `24.2%` of total cost; `71.6%` spent on kept candidates vs `28.4%` on rejected/thin overhead. Deterministic `$0` pre-checks stopped **`22 / 42` (`52.4%`)** of rejected candidates before calling `gpt-oss-120b` (sample failure counts across checks: `true: 24`, `clear_on_its_own: 11`, `fun: 5`, `neutral: 4`, `fits_the_age: 3`, `new: 2`).
 
 ---
 
 ### 1.3 Live Uncached Rerun Comparability (`use_llm_cache=False`, `dedupe_scope="batch_only"`)
-Tested via **two fresh live uncached passes (`Run A` vs `Run B`)** across `Godzilla`, `octopus`, and `the moon` (`16` Groq calls: `6` on `gpt-oss-20b`, `10` on `gpt-oss-120b`; `22,264` total tokens including `4,269` reasoning tokens; `temperature=0.0`, `verifier_batch_size=7`, `max_output_tokens=3200`, canonical pre-verification candidate sorting, and deterministic tie-breaking):
+Tested via two fresh live uncached passes (`Run A` vs `Run B`) on `Godzilla`, `octopus`, and `the moon` (`18` Groq calls: `6` `gpt-oss-20b`, `12` `gpt-oss-120b`; `43,686` total tokens including `4,282` reasoning tokens; `53` kept facts; `$0.014454` = **`$0.2727 / 1,000` kept**; **`0` `verifier_incomplete` rejections**):
 
-| Topic | `Run A` Kept | `Run B` Kept | Main `Run A -> Run B` Overlap (`cos >= 0.78`) | Main Symmetric Overlap (`2*match / (\|A\|+\|B\|)`) | Mean Best-Pair Cosine | Secondary vs Pre-Fix `ten_topics.jsonl` (`old -> A` / `old -> B`) |
+| Topic | `Run A` Kept (Rej) | `Run B` Kept (Rej) | Main `Run A -> Run B` Overlap (`cos >= 0.78`) | Main Symmetric Overlap | Mean Best-Pair Cosine | Secondary vs `ten_topics.jsonl` (`old -> A` / `old -> B`) |
 | :--- | :---: | :---: | ---: | ---: | ---: | ---: |
-| `Godzilla` | 6 | 6 | **100.0%** | **100.0%** | 1.0000 | `100.0%` / `100.0%` (`6` old kept) |
-| `octopus` | 6 | 7 | **100.0%** (`B->A`: `85.71%`) | **92.31%** | 1.0000 | `71.43%` / `85.71%` (`7` old kept) |
-| `the moon` | 10 | 10 | **100.0%** | **100.0%** | 0.9569 | `90.0%` / `90.0%` (`10` old kept) |
-| **3-Topic Mean** | - | - | **100.0%** | **97.44%** | **0.9856** | **`87.14%` / `91.90%`** |
-
-- **Truncation & Completeness**: **`0` `verifier_incomplete` rejections** occurred across all 6 live runs (`the moon` recovered from `0` kept pre-fix to `10/10` kept on both passes).
-- **Remaining Nondeterminism**: Even at `temperature=0.0` with canonical candidate sorting, Groq MoE floating-point routing caused `1` borderline `octopus` candidate to fail `true` in `Run A` (`4` `true` rejections) while passing in `Run B` (`3` `true` rejections), accounting for the `6` vs `7` kept count difference (`92.31%` symmetric overlap).
+| `Godzilla` | 8 (5) | 6 (6) | **62.50%** (`B->A`: `66.67%`) | **64.29%** | 0.8565 | `71.43%` / `85.71%` (`7` kept) |
+| `octopus` | 10 (2) | 9 (4) | **80.00%** (`B->A`: `88.89%`) | **84.21%** | 0.9530 | `87.50%` / `87.50%` (`8` kept) |
+| `the moon` | 10 (3) | 10 (3) | **100.00%** (`B->A`: `100.00%`) | **100.00%** | 1.0000 | `100.00%` / `100.00%` (`10` kept) |
+| **3-Topic Mean** | - | - | **80.83%** | **82.83%** | **0.9365** | **`86.31%` / `91.07%`** |
 
 ---
 
 ### 1.4 Fetch Latency Under Load & Test Methodology
-- **How Tested** (re-run after the production-hardening middleware was added, so these numbers include `X-Request-ID`/security-header and metrics overhead): [scripts/run_load_test.py](file:///c:/PRO-CERT/Adiiva/scripts/run_load_test.py) spawned a live single-worker `uvicorn` FastAPI process on `127.0.0.1:8099` backed by SQLite WAL + L1 write-through cache seeded with all `11` topic senses (`68` active facts) across `3,000–4,000` simulated readers, running a mixed workload (`50%` exact/plurals/synonyms, `20%` typos, `20%` ambiguous `Mercury`, `10%` unknown-topic misses) via:
-  1. **Headless Locust (`locust 2.49.0`, 50 concurrent users, 12s)** ([scripts/locustfile.py](file:///c:/PRO-CERT/Adiiva/scripts/locustfile.py)): **`22,526` requests, `0` failures (`0.00%`), `1,864.2 RPS`** (`client p50 = 26 ms`, `p95 = 42 ms`, `p99 = 53 ms`).
-  2. **2,500-Request Concurrent Async Server-Timing Probe (`concurrency=50`)**:
+Measured separately on a `>60s` large local catalogue and on the live deployed Render + Turso service ([../results/load_test_results.json](../results/load_test_results.json)):
 
-| Query Category (`2,500` Requests, `0` Errors) | Server `p50` | Server `p95` | Server `p99` | Target (`p99 < 50 ms`) |
-| :--- | ---: | ---: | ---: | :---: |
-| **Overall Server-Measured Latency** | **0.137 ms** | **0.847 ms** | **11.053 ms** (`max 16.52 ms`) | **PASS (4.5$\times$ margin)** |
-| Exact / Plural / Synonym Hits (`1,250` reqs) | 0.139 ms | 0.985 ms | 10.889 ms | PASS |
-| SymSpell Misspellings (`500` reqs, e.g. `"cwo"`, `"octupus"`) | 0.151 ms | 1.957 ms | 11.053 ms | PASS |
-| Ambiguous `"Mercury"` Senses (`500` reqs) | 0.143 ms | 0.882 ms | 11.912 ms | PASS |
-| Unknown-Topic Fast Misses (`250` reqs, e.g. `"dog"`) | **0.012 ms** | **0.026 ms** | **0.034 ms** | PASS |
+1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL:
+   - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`** (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`).
+   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1` burst RPS)**:
+
+| Local `25,069`-Fact Query Category | Requests | Server `p50` | Server `p95` | Server `p99` | `< 50 ms` Target |
+| :--- | ---: | ---: | ---: | ---: | :---: |
+| **Overall Local Server-Measured Latency** | `2,500` | **0.160 ms** | **1.857 ms** | **34.941 ms** (`max 49.104 ms`) | **PASS** |
+| Exact / Plural / Synonym Hits | `1,250` | 0.160 ms | 1.636 ms | 37.660 ms | PASS |
+| SymSpell Misspellings (`"cwo"`, `"octupus"`) | `500` | 0.174 ms | 1.949 ms | 30.388 ms | PASS |
+| Ambiguous `"Mercury"` Senses | `500` | 0.162 ms | 2.727 ms | 29.380 ms | PASS |
+| Unknown-Topic Queued Misses (`topic_miss_queue` write) | `250` | 0.081 ms | 1.857 ms | 29.341 ms | PASS |
+
+2. **Live Deployed URL Light Probe (`https://adiiva-verified-fun-facts.onrender.com`, Render Free Virginia + Turso Cloud SQLite over HTTP/2, `30` warm requests, `0` errors)**:
+   - **Server-measured handler latency** (including remote Turso atomic `reader_seen` claim): **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (`< 50 ms` target met).
+   - **Client HTTPS round-trip (WAN transit to US-East)**: `p50 = 323.687 ms`, `p95 = 448.860 ms`, `p99 = 844.930 ms`.
 
 ---
 
 ## 2. Deliverable #7 - Part 3 Multi-Model Benchmark Results
 
-Tested on 8 fixed hard-case topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `Lionel Messi`, and thin Welsh village stub `Llanfair Kilgeddin`):
+Tested across 8 fixed topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `Lionel Messi`, and Welsh village `Llanfair Kilgeddin`) in [../results/benchmark_results.json](../results/benchmark_results.json). *(Note: `judge_call_tokens` in `benchmark_results.json` records `0` because the final export resumed from saved per-batch judge checkpoints after hitting `gemini-3.8-flash`'s `20 RPD` free-tier limit with `59 / 63` audited on `groq_hybrid_20b_120b` and `100%` audited on the other three configurations.)*
 
-| Model Configuration | Kept / Cand. (Keep %) | Thin Stub (`Llanfair Kilgeddin`) | Total Tokens (Reasoning) | Cost / 1,000 Kept | $\le \$0.50$? | Mean Call Latency | Per-Check Failures (`T / S / F / A / C / N / New`) |
-| :--- | :---: | :---: | ---: | ---: | :---: | ---: | :--- |
-| **1. `gpt-oss-20b` Gen + `gpt-oss-120b` Ver** *(Chosen)* | **49 / 78 (62.8%)** | **0 kept** (9/9 rej) | 26,330 (3,739) | **\$0.1900** | **YES** | **910 ms** | `5 / 0 / 3 / 1 / 8 / 10 / 3` |
-| **2. `gpt-oss-20b` Gen + `gpt-oss-20b` Ver** | 53 / 78 (67.9%) | 3 kept *(padded)* | 26,004 (3,456) | \$0.1101 | YES | 992 ms | `4 / 0 / 0 / 1 / 8 / 10 / 3` |
-| **3. `gemini-3.5-flash-lite` Gen + Ver** | 25 / 33 (75.8%) | 0 kept (3/3 rej) | 19,452 (0) | **\$0.5024** | **NO** | 2,935 ms | `0 / 0 / 5 / 0 / 4 / 2 / 0` |
-| **4. `qwen/qwen3.8-27b` Gen + Ver (`reasoning=none`)** | 24 / 72 (33.3%) | 0 kept (8/8 rej) | 25,804 (0) | **\$1.9005** | **NO** | 1,150 ms | `4 / 0 / 37 / 1 / 3 / 7 / 0` |
+| Configuration | Kept / Cand. (Keep %) | `Llanfair Kilgeddin` | Tokens (Reasoning) | Cost / 1K Kept | `<= $0.50`? | Mean Call / Topic Latency | Judge True+Safe (Audited) | Judge All-6 | Check Failures (`T/S/F/A/C/N/New`) |
+| :--- | :---: | :---: | ---: | ---: | :---: | :---: | :---: | :---: | :--- |
+| **1. `gpt-oss-20b` Gen + `gpt-oss-120b` Ver** *(Deployed)* | 63 / 97 (64.95%) | 7 / 7 kept | 59,905 (6,603) | **`$0.3109`** | **YES** | 1,009.2 / 3,153.8 ms | **93.22%** (`55/59`*) | **42.37%** (`25/59`*) | `15/0/0/3/10/4/4` |
+| **2. `gpt-oss-20b` Gen + `gpt-oss-20b` Ver** | **69 / 97 (71.13%)** | 7 / 7 kept | 58,980 (5,818) | **`$0.1756`** | **YES** | **948.8 / 2,965.0 ms** | **94.20%** (`65/69`) | **43.48%** (`30/69`) | `7/0/0/3/10/4/6` |
+| **3. `qwen/qwen3.8-27b` Gen + Ver (`none`)** | 51 / 97 (52.58%) | **1 / 8 kept** | 61,665 (0) | `$1.6159` | **NO** | 1,163.5 / 3,926.7 ms | **96.08%** (`49/51`) | **56.86%** (`29/51`) | `16/0/17/1/11/4/5` |
+| **4. `gemini-3.5-flash-lite` Gen + Ver** | 35 / 51 (68.63%) | 1 / 2 kept | 45,959 (0) | `$0.6957` | **NO** | 1,105.6 / 3,040.5 ms | 88.57% (`31/35`) | 40.00% (`14/35`) | `10/0/1/2/2/1/0` |
 
-### Production Recommendation & Justification
-We select **Configuration 1 (`openai/gpt-oss-20b` Generator + `openai/gpt-oss-120b` Verifier at `low` reasoning)**:
-1. **Eliminates thin-topic padding**: Unlike `gpt-oss-20b` solo (which recorded `0` `fun` rejections across 78 candidates and passed `3` dry road/parish facts on *Llanfair Kilgeddin*), `120B` rejected all `9` thin candidates (`0` kept) and achieved **`93.88%` (`46/49`) external True+Safe judge agreement** on the benchmark topics.
-2. **Meets cost and throughput constraints**: At **`$0.1900 / 1,000` kept facts** (`$0.0950 / 1,000` with Groq's 50% Batch API) and **`910 ms` mean call latency**, it easily beats `gemini-3.5-flash-lite` (`$0.5024/1K`, `2,935 ms`/call, only `3.1` kept facts/topic) and `qwen/qwen3.8-27b` (`$1.9005/1K` due to `$4.00/1M` output pricing and over-rejection of `11/11` *Lionel Messi* facts).
+*\*`4` of `63` kept facts in `groq_hybrid_20b_120b` remain unjudged in checkpoint due to the `gemini-3.8-flash` `429` daily request cap.*
+
+### Model Comparison & Honest Recommendation
+- **What the benchmark shows**: Only the two Groq `gpt-oss` configurations meet the `<= $0.50 / 1,000` kept-facts cap (`qwen/qwen3.8-27b` achieved the highest judge agreement at `96.08%` True+Safe and `56.86%` All-6 and rejected `7/8` dull *Llanfair Kilgeddin* candidates, but costs `$1.6159 / 1,000`; `gemini-3.5-flash-lite` costs `$0.6957 / 1,000` with the lowest True+Safe agreement at `88.57%`).
+- **`gpt-oss-20b` Solo vs. `20b + 120b` Hybrid**: Although the deployed prototype was frozen on the `gpt-oss-20b + gpt-oss-120b` hybrid (`$0.3109 / 1,000`), **`gpt-oss-20b` alone matched or beat the hybrid on external judge agreement** (`94.20%` vs `93.22%` True & Safe; `43.48%` vs `42.37%` All 6 checks) and latency (`948.8 ms` vs `1,009.2 ms`/call) at **43.5% lower cost (`$0.1756 / 1,000`)**, while both configurations passed `7/7` geographic facts on *Llanfair Kilgeddin* (`0` `fun` rejections). Based strictly on these measured results, **`openai/gpt-oss-20b` solo is the most cost-effective model under `$0.50 / 1,000`**, and improving `fun` precision requires tightening the `fun_score` threshold (`>= 4`) rather than paying for the larger `120B` verifier.
 
 ---
 
 ## 3. Deliverable #8 - What Does Not Work Yet & Next Steps
 
-1. **Residual MoE Inference Nondeterminism at `temperature=0.0` (After Fixing Verifier Truncation)**:
-   - *Fixed*: Verifier reasoning-spike JSON truncation (which previously dropped `"the moon"` uncached rerun to `0` kept) was resolved via `verifier_batch_size=7`, `max_output_tokens=3200`, partial-verdict JSON salvage, targeted missing-index retries, and explicit `verifier_incomplete` fail-closed rejection (`0` `verifier_incomplete` rejections and `97.44%` symmetric `Run A` vs `Run B` overlap across `Godzilla`, `octopus`, and `the moon`).
-   - *What still varies*: GPU floating-point / Mixture-of-Experts batch routing in `gpt-oss-20b` and `gpt-oss-120b` is not 100% bit-deterministic at `temperature=0.0`; on `octopus`, 1 borderline candidate flipped on `true` (`6` vs `7` kept).
-2. **Permissive `fun_score = 3` Floor Passing Encyclopedic Facts**:
-   - *Failure found*: `gemini-3.8-flash` flagged `31 / 68` kept facts (e.g. birth dates, livestock uses, orbital definitions) as accurate and safe (`92.65%`) but too textbook-like to excite a child.
-   - *Next step*: Require `fun_score >= 4` for keeping facts and add 3 negative few-shot "boring-but-true" examples to the verifier prompt.
-3. **Regex Over-Rejection of Non-Spiritual Facts on Religious & Fictional Subjects**:
-   - *Failure found*: Physical/historical statements like *"Ganesha’s depictions can be found throughout India."* and *"The original 1954 Godzilla was 50 meters tall."* were rejected by deterministic attribution regexes for lacking worship or `"film"` keywords.
-   - *Next step*: Apply the deterministic belief/fiction veto only when supernatural/in-universe predicates appear, delegating physical/production history sentences to the `120B` semantic verifier.
-4. **Incomplete Multi-Snippet Citations Causing Number-Guard False Rejections**:
-   - *Failure found*: *"holding a caduceus with two snakes"* cited `[S5]` (*"caduceus"*) without `[S6]` (*"intertwined snakes"*), triggering a `$0` number-guard rejection.
-   - *Next step*: Expand number validation to check `Si ± 1` adjacent sentences from the same Wikipedia revision when `Si` shares the noun phrase.
-5. **Embedding False Near-Duplicates on Shared Entity + Count (`Lionel Messi`)**:
-   - *Failure found*: *"named the world's best player by FIFA eight times"* was rejected at `cosine 0.93` against *"won eight Ballon d'Or awards"* because both share `Lionel Messi` + `eight`.
-   - *Next step*: Extract proper-noun entities (capitalized spans excluding the topic name: `FIFA` vs `Ballon d'Or`) and route high-cosine pairs with disjoint proper nouns to a 1-line LLM duplicate tie-breaker.
-6. **Wikidata Subclass Gaps & Living-Person Temporal Drift**:
-   - *Failure found*: `"bull"` (`Q693690`) is a child item rather than a direct alias on `Cattle` (`Q830`), so `/fetch?topic=bull` misses; present-tense living-person facts (*"captains Inter Miami"*) lack an `"As of 2026"` anchor.
-   - *Next step*: Pull 1-hop Wikidata `P279`/`P31` child labels during alias indexing, and rewrite undated present-tense living-person verbs with `"As of <year>"` from the Wikipedia revision timestamp.
-7. **Cross-Region WAN Latency on Free Hosting & Free-Tier Judge Quotas**:
-   - *Failure found*: Calling US-East Turso from India adds `~200–350 ms` WAN RTT (resolved when co-located with US-East Render at `~10–20 ms`), and Google AI Studio's `gemini-3.8-flash` free RPD cap (`429`) halted secondary benchmark judge passes after 94 audited candidates.
-   - *Next step*: Co-locate Render and Turso in `us-east` (`Virginia/Ohio`), and add Redis Pub/Sub for sub-second multi-worker recall invalidation at scale.
+1. **Permissive `fun_score = 3` Floor & Full-Article Village Padding (`34.78%` All-6 Agreement)**:
+   - *Failure*: `gpt-oss-120b` and `gpt-oss-20b` scored routine definitions, dates, and `7/7` *Llanfair Kilgeddin* road/church/house facts at `fun_score >= 3` (`35.14%` judge `fun` pass rate at `fun_score=3` vs `62.50%` at `fun_score=4`).
+   - *Next step*: Raise the keep threshold to `fun_score >= 4` with negative few-shot examples for routine dates, definitions, and local geography.
+2. **Clinical Reproductive Anatomy & Subtle Scope/Attribution Slips (`7 / 69` True/Safe Disagreements)**:
+   - *Failure*: Biological terms (`gonad`, `testis`, `ovary` on `octopus`) bypassed `UNSAFE_EXPLICIT_RE`; generator dropped `"often cited as"` (`octopus`) or `"was found"` (`Mercury`), added `"so they're very active"` (`cow`), conflated *Ganapati* with *Ganesha*, and passed `"Lord of Obstacles, removing..."` without explicit `"believed"` attribution.
+   - *Next step*: Add clinical reproductive anatomy nouns to the age-6-to-12 safety blocklist, require believer attribution even when a religious title precedes `"removing"`, and add clause-aligned entailment checks.
+3. **Scaled-Number & Fiction-Keyword False Rejections (`66.67%` Content Recall)**:
+   - *Failure*: `extract_normalized_numbers` failed `"46 to 70 million km"` against `"46,000,000 to 70,000,000 km"` (`'46'` vs `'46000000'`), and valid *Godzilla* history facts lacking the literal token `"film"`/`"movie"` (`"1956 American version"`, `"King Ghidorah"`) failed `FICTION_FRAMING_RE`.
+   - *Next step*: Multiply numbers followed by `"million"`/`"billion"` during normalization and broaden `FICTION_FRAMING_RE` to release-version and character-history terms.
+4. **Low `age=6` Coverage (`2 / 69` Kept Facts)**:
+   - *Failure*: Only `2` of `69` seeded facts (`fireworks`, `Lionel Messi`) carry `min_age = 6` (`22` have `min_age = 7`), so `GET /fetch?age=6` returns `filtered_out` on 7 of 9 topics (while default `age_band=6-8` resolves to `max_age=8` and serves `50 / 69` facts).
+   - *Next step*: Calibrate single-sentence Flesch-Kincaid clamping so short 10-to-14-word sentences on 3-syllable topic names (`octopus`, `volcano`) can retain `min_age = 6`.
+5. **Residual Uncached Rerun Variance on `Godzilla` (`64.29%` Symmetric, `82.83%` 3-Topic Mean)**:
+   - *Failure*: Even at `temperature=0.0`, MoE routing variance shifted candidate phrasing across the `neutral` regex boundary on `Godzilla` (`8` vs `6` kept).
+   - *Next step*: Canonicalize fiction framing in the generator schema (`work_or_film_context` field) before sentence rendering.
+6. **Wikidata Subclass Alias Gaps & Free-Tier Hosting/Quota Limits**:
+   - *Failure*: Child Wikidata items (`"bull"` `Q693690` under `Cattle` `Q830`) are not indexed automatically; Render Free (`512 MB` RAM) spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses); and `gemini-3.8-flash`'s `20 RPD` free cap left `8` items across evaluation/benchmark checkpoints to finish on the next daily reset.
+   - *Next step*: Traverse 1-hop Wikidata `P279`/`P31` child labels at seed time, run always-on paid containers with Redis Pub/Sub at multi-pod scale, and resume the 2 remaining judge checkpoint calls.
