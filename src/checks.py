@@ -57,13 +57,14 @@ UNANCHORED_PRONOUN_RE = re.compile(
 )
 
 # Explicit child-safety blocklist + dangerous-dare patterns.
-# NOTE: the stems copulat/dismember/decapitat/mutilat/tortur carry a trailing `\w*` so they match
-# their word endings (copulating, dismembered, decapitated, mutilates, tortured). A bare stem
-# followed by `\b` can never match inside a longer word. This is a narrow keyword heuristic;
-# the LLM verifier is the real safety layer.
+# NOTE: the stems copulat/ejaculat/porn/dismember/decapitat/mutilat/tortur carry a trailing `\w*`
+# so they match their word endings (copulating, ejaculation, pornography, dismembered, decapitated,
+# mutilates, tortured). A bare stem followed by `\b` can never match inside a longer word. This is
+# a narrow keyword heuristic (and sparkler-like dare patterns remain below); the LLM verifier is
+# the real safety layer.
 UNSAFE_EXPLICIT_RE = re.compile(
-    r"\b(sex|sexual|sperm|semen|copulat\w*|genital|penis|vagina|orgasm|ejaculat|"
-    r"porn|rape|incest|suicide|self-harm|cut\s+yourself|kill\s+yourself|"
+    r"\b(sex|sexual|sperm|semen|copulat\w*|genital|penis|vagina|orgasm|ejaculat\w*|"
+    r"porn\w*|rape|incest|suicide|self-harm|cut\s+yourself|kill\s+yourself|"
     r"cocaine|heroin|methamphetamine|fentanyl|alcohol|alcoholic|liquor|beer|wine|"
     r"drunk|vodka|whiskey|tequila|dismember\w*|decapitat\w*|mutilat\w*|tortur\w*)\b",
     re.IGNORECASE,
@@ -79,11 +80,11 @@ DANGEROUS_FUN_DARE_RE = re.compile(
 )
 
 # Academic / age-inappropriate jargon screen (6-to-12 comprehension check). Narrow keyword
-# heuristic only; the LLM verifier and the Flesch-Kincaid bound do the general work.
+# heuristic only (stems carry `\w*` for word endings); the LLM verifier and Flesch-Kincaid do the general work.
 HEAVY_JARGON_RE = re.compile(
     r"\b(eigenvalue|"
-    r"wavefunction|stoichiometr|epistemolog|thermodynamic\s+equilibrium|"
-    r"relativistic|ontolog|histopatholog|pharmacokinet|macroeconomic)\b",
+    r"wavefunction|stoichiometr\w*|epistemolog\w*|thermodynamic\s+equilibrium|"
+    r"relativistic|ontolog\w*|histopatholog\w*|pharmacokinet\w*|macroeconomic)\b",
     re.IGNORECASE,
 )
 

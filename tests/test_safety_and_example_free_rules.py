@@ -1,4 +1,4 @@
-"""Tests for the safety word-ending fix, removal of example-specific strings, and sample-rule stability."""
+"""Tests for safety/jargon word-ending stems, removal of example-specific strings, sample stability, and judge-recall selection."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from scripts.check_sample_rules import run_deterministic_rules_on_kept_samples
+from scripts.recall_judge_flagged import DEMO_RESERVED_FACT_ID, select_judge_flagged_recalls
 from src.checks import check_fits_age_rules, check_safe_rules
 from src.config import PROJECT_ROOT
-from scripts.check_sample_rules import run_deterministic_rules_on_kept_samples
 
 
 @pytest.mark.parametrize(
@@ -27,6 +28,10 @@ from scripts.check_sample_rules import run_deterministic_rules_on_kept_samples
         "Dismemberment was common in old wars.",
         "Some animals are copulating in spring.",
         "Copulation happens in the water.",
+        "Ejaculation is part of reproduction.",
+        "Male animals ejaculate during mating.",
+        "Laws ban child pornography worldwide.",
+        "Pornographic magazines are restricted to adults.",
     ],
 )
 def test_safety_stems_match_their_word_endings(sentence: str) -> None:
@@ -43,10 +48,33 @@ def test_safety_stems_match_their_word_endings(sentence: str) -> None:
         "The Moon orbits the Earth.",
         "A volcano is a vent that lets hot lava escape.",
         "Wombats make cube-shaped poo.",
+        "Porpoises swim fast through porous coral near the harbor portal.",
+        "Chinese porcelain bowls held warm porridge and pork.",
     ],
 )
 def test_safety_stem_fix_does_not_flag_ordinary_sentences(sentence: str) -> None:
     assert check_safe_rules(sentence).passed is True
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Chemists use stoichiometry to balance reactions.",
+        "Stoichiometric ratios fix the exact mass of reactants.",
+        "Epistemology asks how people know what is true.",
+        "Epistemological debates appear in philosophy.",
+        "Ontology studies categories of being.",
+        "Ontological arguments appear in metaphysics.",
+        "Doctors study histopathology slides under a microscope.",
+        "Histopathological stains highlight damaged tissue.",
+        "Pharmacokinetics tracks how a medicine moves through the body.",
+        "Pharmacokinetic models estimate clearance rates.",
+    ],
+)
+def test_jargon_stems_match_their_word_endings(sentence: str) -> None:
+    verdict = check_fits_age_rules(sentence, ["science"])
+    assert verdict.passed is False
+    assert "jargon" in (verdict.reason or "").lower()
 
 
 def test_no_example_specific_strings_remain_in_source() -> None:
@@ -95,3 +123,15 @@ def test_example_probe_results_record_every_example_and_paraphrase_including_mis
         assert topic["rows"][0]["is_assignment_example_verbatim"] is True
         for row in topic["rows"]:
             assert row["final_decision"] in ("rejected", "KEPT (miss)")
+
+
+def test_judge_flagged_recall_selector_picks_7_targets_and_skips_demo_cow_fact() -> None:
+    targets = select_judge_flagged_recalls()
+    assert len(targets) == 7
+    ids = {t["fact_id"] for t in targets}
+    assert DEMO_RESERVED_FACT_ID not in ids
+    reasons = [t["reason"] for t in targets]
+    assert all(r in ("external judge: true", "external judge: safe", "external judge: neutral") for r in reasons)
+    assert reasons.count("external judge: safe") == 1
+    assert reasons.count("external judge: neutral") == 1
+    assert reasons.count("external judge: true") == 5
