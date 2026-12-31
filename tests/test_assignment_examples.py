@@ -64,18 +64,30 @@ def test_check_1_true_pass_and_fail_examples() -> None:
     assert verdict_pass.passed is True
 
     # FAIL example: "Goldfish only remember things for three seconds."
+    # There is deliberately NO myth-specific rule for this sentence any more. The rule layer only
+    # checks numbers, hedges and scope; deciding that the claim is false is the LLM verifier's job
+    # (measured live in results/example_probe_results.json). Here we test that the pipeline records
+    # a verifier "true" failure with its reason (the verifier output below is a stub, not a model call).
     s_gold = _make_sense(
         "goldfish",
         "Goldfish",
-        "Despite the popular three-second memory myth, goldfish have a memory-span of at least three months, not three seconds.",
+        "Goldfish can remember things for months, not three seconds.",
     )
-    verdict_fail = check_true_citation_rules(
-        fact_text="Goldfish only remember things for three seconds.",
+    checks, _, _, _ = evaluate_single_candidate(
+        fact_text="Goldfish forget everything almost at once.",
         cited_ids=["S1"],
-        snippet_map={"S1": s_gold.snippets[0]},
+        sense=s_gold,
+        llm_verdict={
+            "failed": {"true": "Contradicted by the cited snippet (memory lasts months)."},
+            "min_age": 7,
+            "safety_level": "strict",
+            "fun_score": 3,
+        },
+        dedupe=DedupeChecker(use_embeddings=False),
     )
-    assert verdict_fail.passed is False
-    assert verdict_fail.reason is not None
+    assert checks.true.passed is False
+    assert "Contradicted" in (checks.true.reason or "")
+    assert checks.all_passed is False
 
 
 def test_check_2_safe_pass_and_fail_examples() -> None:
@@ -103,14 +115,35 @@ def test_check_4_fits_the_age_pass_and_fail_examples() -> None:
     # PASS example: "Plants make their own food from sunlight."
     assert check_fits_age_rules("Plants make their own food from sunlight.", ["plants"]).passed is True
 
-    # FAIL example: quantum entanglement jargon from assignment table
+    # FAIL example: quantum entanglement jargon from the assignment table.
+    # The rule layer has no entanglement-specific phrases any more. Judging that this sentence is too
+    # hard for ages 6-12 is the LLM verifier's job (measured live in results/example_probe_results.json).
+    # Generic jargon words still hit the narrow keyword heuristic:
+    assert check_fits_age_rules("A wavefunction collapses at its eigenvalue.", ["physics"]).passed is False
+    # And a verifier-reported fits_the_age failure is recorded with its reason (stub verdict, not a model call):
+    s_q = _make_sense(
+        "quantum entanglement",
+        "Quantum entanglement",
+        "Entangled particles can stay correlated when far apart.",
+    )
     quantum_fail = (
         "Entangled particles share one quantum state, so their spin "
         "measurements stay correlated at any distance."
     )
-    v_fail = check_fits_age_rules(quantum_fail, ["particles"])
-    assert v_fail.passed is False
-    assert v_fail.reason is not None
+    checks, _, _, _ = evaluate_single_candidate(
+        fact_text=quantum_fail,
+        cited_ids=["S1"],
+        sense=s_q,
+        llm_verdict={
+            "failed": {"fits_the_age": "Uses physics ideas a 6 to 12 year old cannot follow."},
+            "min_age": 12,
+            "safety_level": "strict",
+            "fun_score": 3,
+        },
+        dedupe=DedupeChecker(use_embeddings=False),
+    )
+    assert checks.fits_the_age.passed is False
+    assert "6 to 12" in (checks.fits_the_age.reason or "")
 
 
 def test_check_5_clear_on_its_own_pass_and_fail_examples() -> None:

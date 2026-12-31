@@ -623,7 +623,7 @@
       }
     ],
     "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
-      "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
+      "note": "samples/ten_topics.jsonl (the current, post-Fix-1 file generated at temperature=0.0 with canonical candidate sorting) is the comparison baseline; the 'old'/'pre_fix1' key names are legacy.",
       "mean_old_to_run_a_overlap_cos_0_78": 0.8631,
       "mean_old_to_run_b_overlap_cos_0_78": 0.9107,
       "per_topic": [

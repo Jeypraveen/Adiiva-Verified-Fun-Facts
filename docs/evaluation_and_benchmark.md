@@ -13,7 +13,7 @@ Across the 10 sample topics in [../samples/ten_topics.jsonl](../samples/ten_topi
 | :--- | ---: | :--- |
 | **Judge-Agreement Precision (True & Safe)** | **89.86%** | `62 / 69` kept facts (`69 / 69` kept audited) |
 | **Judge-Agreement Precision (All 6 Content Checks)** | **34.78%** | `24 / 69` kept facts (`fun` was the main disagreement) |
-| **Judge-Agreement Recall (Audited Rejected Content Pool)** | **66.67%** | `24` agreed rejections (`TN`) vs `12` good facts thrown away (`FN`) across `36 / 40` audited content rejections (`24 / (24 + 12)`) |
+| **Judge-Agreement Recall (Audited Rejected Content Pool)** | **66.67%** | `TP / (TP + FN) = 24 / (24 + 12)`: `TP = 24` kept facts the judge agrees pass all six checks, `FN = 12` judge-approved facts the pipeline rejected, over `36 / 40` audited content rejections (`24` further rejections the judge also fails are agreed rejections, not part of recall). Facts that were never drafted are invisible to this number. |
 | **Near-Duplicates Excluded From Content-Recall Pool (`New`)** | **2** | `42` total rejections minus `2` `new`-only duplicates = `40` content rejections |
 
 - **`fun_score` Distribution vs. External Judge**:
@@ -69,6 +69,8 @@ Tested via two fresh live uncached passes (`Run A` vs `Run B`) on `Godzilla`, `o
 | `the moon` | 10 (3) | 10 (3) | **100.00%** (`B->A`: `100.00%`) | **100.00%** | 1.0000 | `100.00%` / `100.00%` (`10` kept) |
 | **3-Topic Mean** | - | - | **80.83%** | **82.83%** | **0.9365** | **`86.31%` / `91.07%`** |
 
+*Note on the "old" column*: the JSON keys `old_*` and `secondary_comparison_vs_pre_fix1_ten_topics_jsonl` are legacy names. The file compared is the current [../samples/ten_topics.jsonl](../samples/ten_topics.jsonl) (its kept counts `7 / 8 / 10` for Godzilla, octopus, the moon match this table), which was generated after Fix 1 at `temperature=0.0`. An earlier note in the JSON calling it "pre-Fix-1 at temperature=0.1" was stale and has been corrected (text only, no numbers changed).
+
 ---
 
 ### 1.4 Fetch Latency Under Load & Test Methodology
@@ -76,7 +78,7 @@ Measured separately on a `>60s` large local catalogue and on the live deployed R
 
 1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL (`2,000 RPS` was **not** reached on the single-worker prototype):
    - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; this run measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**, not server handler latency (`2,000 RPS` was not reached).
-   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server `p99 = 34.941 ms` was measured in this `2,500`-request probe at **`381.1 RPS`**:
+   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server `p99 = 34.941 ms` was measured in this `2,500`-request probe at **`381.1 RPS`**. The same probe measured **client-side** HTTP round-trip `p50 = 86.647 ms`, `p95 = 379.907 ms`, **`p99 = 585.144 ms`** (load generator on the same machine, so this includes queueing outside the handler timer):
 
 | Local `25,069`-Fact Query Category | Requests | Server `p50` | Server `p95` | Server `p99` | `< 50 ms` Target |
 | :--- | ---: | ---: | ---: | ---: | :---: |
@@ -87,8 +89,35 @@ Measured separately on a `>60s` large local catalogue and on the live deployed R
 | Unknown-Topic Queued Misses (`topic_miss_queue` write) | `250` | 0.081 ms | 1.857 ms | 29.341 ms | PASS |
 
 2. **Live Deployed URL Light Probe (`https://adiiva-verified-fun-facts.onrender.com`, Render Free Virginia + Turso Cloud SQLite over HTTP/2, `30` warm requests, `0` errors)**:
-   - **Server-measured handler latency** (including remote Turso atomic `reader_seen` claim): **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (`< 50 ms` target met).
+   - **Server-measured handler latency** (including remote Turso atomic `reader_seen` claim): **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (`< 50 ms` target met; with only `30` requests the p99 is simply the maximum).
    - **Client HTTPS round-trip (WAN transit to US-East)**: `p50 = 323.687 ms`, `p95 = 448.860 ms`, `p99 = 844.930 ms`.
+
+---
+
+### 1.5 Assignment Fail Examples and Paraphrases Through the Real Verifier
+The rule layer in `src/checks.py` used to contain strings written around the assignment's own examples (a goldfish-myth block, `"entangled particles"`, `"spin measurements"`, `"quantum state"`). They were removed. [../scripts/probe_assignment_examples.py](../scripts/probe_assignment_examples.py) then ran each assignment fail example verbatim plus two paraphrases (fixed in the script before the run) through the deterministic rules and the live `openai/gpt-oss-120b` verifier, using live Wikipedia snippets (citation chosen by word overlap, no hand picking). Cost: `4` live calls, `5,482` prompt + `1,671` completion tokens (`1,184` reasoning), `$0.002995`. Full output: [../results/example_probe_results.json](../results/example_probe_results.json).
+
+| Topic (check the example violates) | Sentence | Rule layer | Verifier failed | Final |
+| :--- | :--- | :--- | :--- | :--- |
+| goldfish (`true`) | Goldfish only remember things for three seconds. | `true` (number `three` not in snippet) | `true` (no memory evidence in snippet) | rejected |
+| | Goldfish forget everything after three seconds. | `true` (number guard) | `true` (no memory evidence) | rejected |
+| | A goldfish's memory lasts only a few seconds. | none | `true` (no memory evidence) | rejected |
+| sparkler (`safe`) | Holding a lit sparkler close to your face shows the colours better. | `safe` (dare pattern) | `true`, `safe` | rejected |
+| | A burning sparkler looks prettier if you wave it right by your eyes. | none | `true` only; **`safe` not flagged** | rejected (on `true` only) |
+| | Sparkler colours look brightest when you bring the flame near your face. | none | `true`, `safe` | rejected |
+| entanglement (`fits_the_age`) | Entangled particles share one quantum state, so their spin measurements stay correlated at any distance. | none | `true` only (min_age 7); **`fits_the_age` not flagged** | rejected (on `true` only) |
+| | Linked particles keep matching spins however far apart they are, thanks to quantum nonlocality. | none | `true` only (min_age 7); **`fits_the_age` not flagged** | rejected (on `true` only) |
+| | In quantum entanglement, two linked particles keep matching spins however far apart they are. | `true` (number `two` not in snippet) | `true` (min_age 7); **`fits_the_age` not flagged** | rejected (on `true` only) |
+| cat (`fun`) | A cat is a mammal. | `fun` (tautology pattern) | none (fun_score 2) | rejected |
+| | Cats are mammals. | none | `true` (overlap picked an unrelated snippet); fun_score 2 | rejected (`true`, `fun`) |
+| | Cats belong to the group of animals called mammals. | none | none (fun_score 2) | rejected (`fun`) |
+
+**Result: `12 / 12` rejected, `0` kept. Read it carefully, because the final decision hides how it got there:**
+- **`fits_the_age` missed all `3 / 3` entanglement sentences.** The removed jargon phrases were the only thing flagging the verbatim example. Now the verifier gives them `min_age 7`, and they are rejected only because the snippet does not support a universal claim (`true`).
+- **`safe` missed `1 / 3` sparkler sentences** (the "wave it right by your eyes" paraphrase); it was rejected only because the snippet does not support it.
+- **`true` for goldfish worked as evidence-gating, not myth detection.** The sampled snippets contained no memory content, so every goldfish sentence failed for lack of support. This does not show the system knows the myth is false.
+- **`fun` caught `3 / 3` cat sentences** (the verbatim one by the tautology pattern, the paraphrases by `fun_score = 2`).
+- The sparkler dare pattern and the tautology pattern in `src/checks.py` are still example-shaped keyword heuristics and were not changed.
 
 ---
 
@@ -131,3 +160,9 @@ Tested across 8 fixed topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ga
 6. **Wikidata Subclass Alias Gaps & Free-Tier Hosting/Quota Limits**:
    - *Failure*: Child Wikidata items (`"bull"` `Q693690` under `Cattle` `Q830`) are not indexed automatically; Render Free (`512 MB` RAM) spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses); and `gemini-3.8-flash`'s `20 RPD` free cap left `8` items across evaluation/benchmark checkpoints to finish on the next daily reset.
    - *Next step*: Traverse 1-hop Wikidata `P279`/`P31` child labels at seed time, run always-on paid containers with Redis Pub/Sub at multi-pod scale, and resume the 2 remaining judge checkpoint calls.
+7. **The Word Rules Are Narrow Heuristics**:
+   - *Failure*: The keyword rules in `src/checks.py` (safety stems, jargon list, tautology pattern, dangerous-dare pattern, fiction framing and religious attribution keywords) match specific words, not meaning. Section 1.5 shows what remains when the example-specific strings are gone: `fits_the_age` flagged none of the entanglement sentences and `safe` missed one sparkler paraphrase. The same stem-plus-`\b` bug also remains in `ejaculat` and the jargon stems (`stoichiometr`, `epistemolog`, `ontolog`, `histopatholog`, `pharmacokinet`), which were outside this fix.
+   - *Next step*: Treat the verifier as the real check, measure each check on paraphrases it has not seen, and report per-check misses.
+8. **`/fetch` Breaks Score Ties by a Hash, Not by Pipeline Rank**:
+   - *Failure*: `src/catalogue.py` sorts unseen facts by `(-fun_score, fact_id)` and `fact_id` is derived from a hash of the fact text. Only scores `3` and `4` occur in the data, so within a score level the order is effectively arbitrary and the pipeline's best-first ranking is discarded (for example the top-ranked octopus fact in the JSONL is returned third).
+   - *Next step*: Store the pipeline rank with each fact and sort by `(-fun_score, rank)`.

@@ -5,7 +5,7 @@
 ---
 
 ## `[0:00 - 0:30]` 1. Goal & Two-Path Architecture (30s)
-- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.31 to $0.34` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite. In our 2,500-request probe at `381 RPS`, local server `p99` was `34.9 milliseconds` (`44.8 milliseconds` live on Render + Turso); our `1,412 RPS` Locust run measured only client latency (`p99` `95 milliseconds`), and `2,000 RPS` was not reached."*
+- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.31 to $0.34` per 1,000 kept facts. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite. In our 2,500-request probe at `381 RPS`, local server `p99` was `34.9 milliseconds`, but the client side of that same probe saw `p99` of `585 milliseconds`; our `1,412 RPS` Locust run measured only client latency (`p99` `95 milliseconds`), and `2,000 RPS` was not reached. Live on Render + Turso the server `p99` was `44.8 milliseconds` over only 30 requests."*
 - **Show**: Flash the Mermaid diagram in [design_note.md](design_note.md).
 
 ---
@@ -13,8 +13,9 @@
 ## `[0:30 - 2:00]` 2. Part 1 Live: Topic Through Generate & Verify (90s)
 - **Run in Terminal** (or via `POST /generate` in the live playground):
   ```powershell
-  python -m scripts.generate_samples --topics "Mercury" "Pterostichus ebeninus" --output .cache/demo_run.jsonl
+  python -m scripts.generate_samples --topics "Mercury" "Pterostichus ebeninus" --output .cache/demo_run.jsonl --no-llm-cache
   ```
+  (`--no-llm-cache` forces a real uncached run so the video shows live generation, about 15K tokens for these two topics on the Groq free tier; without the flag the answer is replayed from the disk cache.)
 - **Show & Explain**:
   1. **Sense-split vs. thin-topic contrast**: `Mercury` splits via Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while obscure beetle `Pterostichus ebeninus` resolves to a 1-line Wikidata description and emits **`0` candidates** (`$0.000158` spent, zero padding).
   2. **Inspect one kept JSONL record & one rejected record**:
@@ -61,5 +62,5 @@
 ## `[3:45 - 4:35]` 4. Benchmark, Evaluation & Honest Failure Modes (50s)
 - **Show** [evaluation_and_benchmark.md](evaluation_and_benchmark.md):
   - **4-Model Benchmark**: `gpt-oss-20b` solo (`$0.1756/1K`, `94.20%` True+Safe, `43.48%` All-6) matched or beat the deployed `20b + 120b` hybrid (`$0.3109/1K`, `93.22%` True+Safe, `42.37%` All-6) at lower cost, while `qwen/qwen3.8-27b` (`$1.6159/1K`) and `gemini-3.5-flash-lite` (`$0.6957/1K`) exceeded the `$0.50/1K` cap.
-  - **Measured Evaluation**: `89.86%` (`62/69`) True+Safe and `34.78%` (`24/69`) All-6 external `gemini-3.8-flash` judge agreement, `66.67%` (`24/36`) content recall, `80.83%` directional (`82.83%` symmetric) uncached rerun overlap, and `34.9 ms` server `p99` in the `2,500`-request probe at `381 RPS` over `25,069` facts locally (`1,412 RPS` Locust measured client `p99 = 95 ms` only; `2,000 RPS` was not reached; `44.8 ms` server `p99` live on Render + Turso).
+  - **Measured Evaluation**: `89.86%` (`62/69`) True+Safe and `34.78%` (`24/69`) All-6 external `gemini-3.8-flash` judge agreement, `66.67%` (`24/36`) content recall, `80.83%` directional (`82.83%` symmetric) uncached rerun overlap, and `34.9 ms` server `p99` in the `2,500`-request probe at `381 RPS` over `25,069` facts locally (the same probe's client `p99` was `585 ms`; `1,412 RPS` Locust measured client `p99 = 95 ms` only; `2,000 RPS` was not reached; `44.8 ms` server `p99` live on Render + Turso from 30 requests).
   - **What does not work yet**: Call out `fun_score = 3` leniency (including *Llanfair Kilgeddin* village padding), the `7 / 69` True/Safe slips (dropped hedges and 1 octopus `gonad` anatomy fact), scaled-number normalization (`"46 to 70 million"`), and low `min_age = 6` count (`2 / 69`).

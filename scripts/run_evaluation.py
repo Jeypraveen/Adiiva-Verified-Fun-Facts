@@ -474,7 +474,7 @@ def measure_uncached_rerun_comparability(
         "mean_symmetric_semantic_overlap_rate": mean_ab_symmetric,
         "per_topic": topic_reports,
         "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
-            "note": "samples/ten_topics.jsonl was generated pre-Fix-1 at temperature=0.1 prior to canonical candidate sorting.",
+            "note": "samples/ten_topics.jsonl (the current, post-Fix-1 file generated at temperature=0.0 with canonical candidate sorting) is the comparison baseline; the 'old'/'pre_fix1' key names are legacy.",
             "mean_old_to_run_a_overlap_cos_0_78": mean_old_to_a,
             "mean_old_to_run_b_overlap_cos_0_78": mean_old_to_b,
             "per_topic": vs_baseline_reports,

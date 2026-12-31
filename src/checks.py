@@ -56,12 +56,16 @@ UNANCHORED_PRONOUN_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Explicit child-safety blocklist + dangerous-dare patterns
+# Explicit child-safety blocklist + dangerous-dare patterns.
+# NOTE: the stems copulat/dismember/decapitat/mutilat/tortur carry a trailing `\w*` so they match
+# their word endings (copulating, dismembered, decapitated, mutilates, tortured). A bare stem
+# followed by `\b` can never match inside a longer word. This is a narrow keyword heuristic;
+# the LLM verifier is the real safety layer.
 UNSAFE_EXPLICIT_RE = re.compile(
-    r"\b(sex|sexual|sperm|semen|copulat|genital|penis|vagina|orgasm|ejaculat|"
+    r"\b(sex|sexual|sperm|semen|copulat\w*|genital|penis|vagina|orgasm|ejaculat|"
     r"porn|rape|incest|suicide|self-harm|cut\s+yourself|kill\s+yourself|"
     r"cocaine|heroin|methamphetamine|fentanyl|alcohol|alcoholic|liquor|beer|wine|"
-    r"drunk|vodka|whiskey|tequila|dismember|decapitat|mutilat|tortur)\b",
+    r"drunk|vodka|whiskey|tequila|dismember\w*|decapitat\w*|mutilat\w*|tortur\w*)\b",
     re.IGNORECASE,
 )
 
@@ -74,9 +78,10 @@ DANGEROUS_FUN_DARE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Academic / age-inappropriate jargon screen (6-to-12 comprehension check)
+# Academic / age-inappropriate jargon screen (6-to-12 comprehension check). Narrow keyword
+# heuristic only; the LLM verifier and the Flesch-Kincaid bound do the general work.
 HEAVY_JARGON_RE = re.compile(
-    r"\b(quantum\s+state|entangled\s+particles|spin\s+measurements|eigenvalue|"
+    r"\b(eigenvalue|"
     r"wavefunction|stoichiometr|epistemolog|thermodynamic\s+equilibrium|"
     r"relativistic|ontolog|histopatholog|pharmacokinet|macroeconomic)\b",
     re.IGNORECASE,
@@ -584,15 +589,8 @@ def check_true_citation_rules(
     if not hedge_verdict.passed:
         return hedge_verdict
 
-    # Catch classic myth pattern where evidence mentions the myth only to refute it
-    ev_low = combined_evidence.lower()
-    if any(cue in ev_low for cue in ("myth", "misconception", "false", "not three seconds", "longer than three seconds")):
-        if "only remember" in fact_text.lower() or "three-second memory" in fact_text.lower():
-            return CheckVerdict(
-                passed=False,
-                reason="Contradicted by cited evidence, which identifies this claim as a misconception.",
-            )
-
+    # Truth beyond numbers, hedges and scope is judged by the LLM verifier against the cited text,
+    # not by example-specific string rules.
     return CheckVerdict(passed=True)
 
 

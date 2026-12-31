@@ -4,12 +4,28 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 ---
 
+## Sample Output (First 5 Topics, Best-Ranked Kept Fact Each, Unedited)
+
+Selected by a fixed rule, not by quality: the first (best-ranked) kept line for each of the first five topics in [samples/ten_topics.jsonl](samples/ten_topics.jsonl). Every kept fact carries its evidence quote, all 7 check verdicts, and its cost in the JSONL. The last column is what the independent `gemini-3.8-flash` judge said ([results/evaluation_results.json](results/evaluation_results.json)); judge agreement is not ground truth.
+
+| Topic | Kept fact | fun / min age | Cited evidence | Judge |
+| :--- | :--- | :---: | :--- | :--- |
+| octopus | Some octopus species live as deep as 2,000 m near hydrothermal vents. | 4 / 8 | Wikipedia *Octopus* `S7` [Distribution and habitat] | no disagreement |
+| volcanoes | Venus’s surface is 90% basalt, showing volcanoes shaped much of the planet. | 4 / 9 | Wikipedia *Volcano* `S12` [Volcanoes on other celestial bodies] | no disagreement |
+| the moon | Ancient people may have used the Moon's phases to keep time in cave paintings 40,000 years ago. | 4 / 10 | Wikipedia *Moon* `S10` [Pre-telescopic observation] | failed `clear_on_its_own` (awkward phrasing) |
+| Mercury | The metal element mercury is also called quicksilver. | 4 / 7 | Wikipedia *Mercury (element)* `S2` [Lead] | failed `fun` (basic alternate name) |
+| Godzilla | Godzilla first appeared in the 1954 film directed by Ishīrō Honda. | 4 / 7 | Wikipedia *Godzilla* `S1` [Lead] | failed `fun` (basic trivia) |
+
+Three of these five were flagged by the judge, which matches the overall picture: `62 / 69` kept facts agree on true and safe, but only `24 / 69` agree on all six content checks.
+
+---
+
 ## Key Measured Highlights
 - **All-In Generation & Verification Cost**: **`$0.3406` per 1,000 kept facts** across the 10 sample topics ([samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json)) and **`$0.3109` per 1,000 kept facts** on the 8-topic benchmark (`$0.1756 / 1,000` with `openai/gpt-oss-20b` solo) - well under the **`$0.50` per 1,000** constraint, including all rejected candidates, thin topics, and internal reasoning tokens.
-- **External Cross-Provider Judge Agreement (`gemini-3.8-flash`)**: On [samples/ten_topics.jsonl](samples/ten_topics.jsonl) (`69 / 69` kept facts audited), **`89.86%` (`62 / 69`)** True & Safe agreement and **`34.78%` (`24 / 69`)** All-6-Checks agreement (`fun` strictness accounts for most disagreements), with **`66.67%` (`24 / 36`)** Recall across `36 / 40` audited non-duplicate rejected candidates (`4` remaining in checkpoint) and **`80.83%` directional (`82.83%` symmetric)** live uncached `Run A` vs `Run B` overlap ([results/evaluation_results.json](results/evaluation_results.json)).
+- **External Cross-Provider Judge Agreement (`gemini-3.8-flash`)**: On [samples/ten_topics.jsonl](samples/ten_topics.jsonl) (`69 / 69` kept facts audited), **`89.86%` (`62 / 69`)** True & Safe agreement and **`34.78%` (`24 / 69`)** All-6-Checks agreement (`fun` strictness accounts for most disagreements), with **`66.67%` (`24 / 36`)** Recall, computed as `TP / (TP + FN)` where `TP = 24` kept facts the judge agrees pass all six checks and `FN = 12` judge-approved facts the pipeline rejected, over the `36 / 40` audited non-duplicate rejected candidates (`4` remaining in checkpoint; facts that were never drafted are invisible to this number), and **`80.83%` directional (`82.83%` symmetric)** live uncached `Run A` vs `Run B` overlap ([results/evaluation_results.json](results/evaluation_results.json)).
 - **Fetch Throughput & Server Latency ([results/load_test_results.json](results/load_test_results.json))**:
-  - **Local `65s` Large-Catalogue Load Test** (`25,069` active facts across `511` topics, crossing the `60s` cache TTL): **server-measured `p50 = 0.160 ms`, `p95 = 1.857 ms`, `p99 = 34.941 ms`** (queued unknown-topic misses `29.341 ms` p99) was measured in the `2,500`-request probe at **`381.1 RPS`**. The **`1,411.7 RPS`** 50-user Locust run (`91,869` requests, `0.00%` failures) measured **only client latency (`p99 = 95.0 ms`)**. **`2,000 RPS` was not reached** on the single-worker prototype.
-  - **Live Deployed Service Probe** (`https://adiiva-verified-fun-facts.onrender.com`, Render Free Virginia + Turso Cloud SQLite, `30` warm requests, `0` errors): **server-measured `p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`** (`< 50 ms` target; WAN client HTTPS RTT `p50 = 323.7 ms`).
+  - **Local `65s` Large-Catalogue Load Test** (`25,069` active facts across `511` topics, crossing the `60s` cache TTL): **server-measured `p50 = 0.160 ms`, `p95 = 1.857 ms`, `p99 = 34.941 ms`** (queued unknown-topic misses `29.341 ms` p99) was measured in the `2,500`-request probe at **`381.1 RPS`**; the same probe's **client-side `p99 = 585.1 ms`** (`p50 = 86.6 ms`, load generator on the same machine) is the latency a caller saw. The **`1,411.7 RPS`** 50-user Locust run (`91,869` requests, `0.00%` failures) measured **only client latency (`p99 = 95.0 ms`)**. **`2,000 RPS` was not reached** on the single-worker prototype.
+  - **Live Deployed Service Probe** (`https://adiiva-verified-fun-facts.onrender.com`, Render Free Virginia + Turso Cloud SQLite, `30` warm requests, `0` errors): **server-measured `p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`** (`< 50 ms` target; with only `30` requests the p99 equals the maximum; WAN client HTTPS RTT `p50 = 323.7 ms`, `p99 = 844.9 ms`).
 - **Restart-Durable State**: Supports local `sqlite3` (WAL mode) out of the box and **Turso Cloud SQLite** via `TURSO_DATABASE_URL` so atomic `reader_seen` claims, `topic_miss_queue` counts, and recall tombstones survive container restarts.
 
 ---
@@ -29,24 +45,8 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
   - **Reviewer-key rate limit** (protecting shared Groq free-tier quotas): **`3` new uncached topic generations per hour** and **`10` per day** per key (plus a `5/minute` burst guard). Exceeding a limit returns HTTP `429` with `Retry-After` and the UTC reset timestamp.
   - **Admin-only mutations**: `POST /facts/{id}/recall` and `POST /catalogue/ingest` (which ignores caller quotes, fetches authoritative wiki evidence on the server, and runs the `120B` verifier fail-closed) accept **only** `ADMIN_API_KEY` (`X-Admin-Key`).
 
-### Deployment Values Checklist (Names Only - Render Environment Settings Only)
-Configure these six secret keys exclusively inside **Render -> Service -> Environment** (never in git):
-1. `GROQ_API_KEY`
-2. `GEMINI_API_KEY`
-3. `TURSO_DATABASE_URL`
-4. `TURSO_AUTH_TOKEN`
-5. `ADMIN_API_KEY` *(strong random secret for admin-only recall/ingest)*
-6. `REVIEWER_API_KEY` *(separate random secret shared with reviewers for `POST /generate` and `GET /audit/candidates`)*
-
-### Keep-Warm Ping (`cron-job.org`) & Free-Tier Sleep/Restart Disclosure
-**Honest Free-Tier Disclosure**: The deployed service runs on **Render Free** (`512 MB` RAM, `750` free workspace hours/month) backed by **Turso Free** (`aws-us-east-1`). Render Free instances spin down after **15 minutes of zero inbound traffic**, causing a cold visitor to wait **~50-60 seconds** while the container wakes up. Even with a keep-warm ping, Render may occasionally restart or rebalance a Free container; all facts, recall tombstones, audit records, and `reader_seen` claims remain durable in Turso across any restart.
-
-To keep `https://adiiva-verified-fun-facts.onrender.com` warm (`744h <= 750h/month` for a single free service):
-1. Sign in at `https://cron-job.org` and click **Create Cronjob**.
-2. Set **Title** to `ADIIVA Fun Facts Keep-Warm` and **URL** to `https://adiiva-verified-fun-facts.onrender.com/healthz` (Method: **`GET`**, no auth headers, timeout `30s`).
-3. Set **Execution schedule** to **Every `10` minutes** (`*/10 * * * *`).
-4. Under **Notifications**, enable failure and disablement alerts.
-5. Click **Create** and run **Test Run** (`200 OK`).
+### Hosting Note (Free-Tier Sleep and Restart Disclosure)
+The service runs on **Render Free** (`512 MB` RAM) backed by **Turso Free** (`aws-us-east-1`). Render Free instances spin down after **15 minutes without traffic**, so a cold first request can wait roughly **50-60 seconds**, and Render may restart a Free container at any time. All facts, recall tombstones, audit records, and `reader_seen` claims live in Turso and survive any restart. Secrets (`GROQ_API_KEY`, `GEMINI_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ADMIN_API_KEY`, `REVIEWER_API_KEY`) are set only in Render's environment settings; `.env.example` lists the names.
 
 ---
 
@@ -60,7 +60,7 @@ To keep `https://adiiva-verified-fun-facts.onrender.com` warm (`744h <= 750h/mon
   - **Why 9 topic names appear in the JSONL lines, not 10**: the 10th topic, *Pterostichus ebeninus* (an obscure ground beetle), resolved to a single Wikidata description line ("species of insect"). The generator returned **0 candidates** rather than padding, so it contributes **0 JSONL lines** (`0` kept, `0` rejected; `$0.000158` / `891` tokens logged in [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json)).
 - `results/` - Reproducible measured outputs ([results/benchmark_results.json](results/benchmark_results.json), [results/evaluation_results.json](results/evaluation_results.json), [results/load_test_results.json](results/load_test_results.json)).
 - `src/` - Core implementation (`config.py`, `models.py`, `cache.py`, `llm_client.py`, `evidence.py`, `checks.py`, `judge.py`, `pipeline.py`, `db.py`, `matcher.py`, `catalogue.py`, `metrics.py`, `playground.py`, `api.py`).
-- `tests/` - `39` offline unit, hardening, security, and artifact-integrity tests (`pytest`).
+- `tests/` - `60` offline unit, hardening, security, and artifact-integrity tests (`pytest`).
 
 ---
 
@@ -89,7 +89,7 @@ Variables in `.env`:
 - `ADMIN_API_KEY`: Protects admin-only mutations (`POST /catalogue/ingest`, `POST /facts/{id}/recall`) and admin `/generate` or `/audit/candidates` calls via `X-Admin-Key`.
 - `REVIEWER_API_KEY`: Separate reviewer access key accepted on `POST /generate` and `GET /audit/candidates` (via `X-Reviewer-Key`, capped at `3/hour` and `10/day` for uncached topic generations).
 
-### 3. Run Offline Tests (39 Tests, No API Keys or Internet Required)
+### 3. Run Offline Tests (60 Tests, No API Keys or Internet Required)
 ```bash
 python -m pytest -v
 ```
@@ -153,7 +153,7 @@ python -m scripts.run_evaluation
 | **Fail-closed Turso batches** | Chained `/v2/pipeline` steps abort on error and execute `ROLLBACK` if `COMMIT` does not succeed, with one retry on transient `502/503/504`. | `src/db.py`, `tests/test_hardening.py` |
 | **Singleflight & clean `503` refund** | Concurrent `/generate` calls for the same topic coalesce into 1 run; upstream Wikipedia/Groq failures return `503` + `Retry-After` and refund the reviewer's quota slot. | `src/api.py`, `tests/test_hardening.py` |
 | **Request tracing & headers** | Every response has `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. | `src/api.py` |
-| **CI** | GitHub Actions runs all `39` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
+| **CI** | GitHub Actions runs all `60` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
 | **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Not verified: Docker daemon was not running on the author's machine, so the image has not been built or run.** Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
 
 ---
@@ -185,3 +185,5 @@ See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmar
 3. Scaled numbers (`"46 to 70 million"` vs `"46,000,000"`) and *Godzilla* facts without literal `"film"`/`"movie"` keywords caused false rejections (`66.67%` content recall).
 4. Only `2 / 69` seeded facts have `min_age = 6` (`age_band=6-8` serves `50 / 69` at `max_age=8`, but exact `age=6` filters out 7 of 9 topics).
 5. Wikidata child items (`"bull"` under `Cattle`) are not auto-traversed yet, `8` evaluation/benchmark items remain paused in judge checkpoints under `gemini-3.8-flash`'s `20 RPD` free cap, and Render Free spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses).
+6. The word rules in `src/checks.py` (safety stems, jargon list, tautology pattern, dare pattern, fiction and religion keywords) are narrow keyword heuristics, not understanding. They were written with the assignment's examples in mind; the example-specific strings were removed, and the live verifier now carries that work. Measured on the assignment's fail examples and paraphrases ([results/example_probe_results.json](results/example_probe_results.json)): `12 / 12` were rejected, but the `fits_the_age` check flagged none of the three entanglement sentences (they were rejected on `true` instead) and the `safe` check missed one sparkler paraphrase.
+7. `/fetch` breaks ties on `fun_score` by the hash-based `fact_id` (`src/catalogue.py`), so the pipeline's best-first order is not preserved within a score level (only scores 3 and 4 occur in the data).

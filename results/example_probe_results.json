@@ -1,0 +1,262 @@
+{
+  "note": "Live gpt-oss-120b verifier + deterministic rules on assignment fail examples and paraphrases. Evidence = live Wikipedia snippets; citation chosen by word overlap. A KEPT row is a miss.",
+  "verifier_model": "openai/gpt-oss-120b",
+  "live_calls_this_run": 4,
+  "prompt_tokens": 5482,
+  "completion_tokens": 1671,
+  "reasoning_tokens": 1184,
+  "paid_equivalent_cost_usd": 0.002995,
+  "topics": [
+    {
+      "topic": "goldfish",
+      "resolved_title": "Goldfish",
+      "rows": [
+        {
+          "fact_text": "Goldfish only remember things for three seconds.",
+          "is_assignment_example_verbatim": true,
+          "assignment_check_it_should_fail": "true",
+          "cited_snippet": "S6",
+          "cited_quote_start": "[Behavior] Very rarely does a goldfish harm another goldfish, nor do the males harm the females during breeding. The only real threat that goldfish present to each other is competing for food.",
+          "rule_layer_failed": {
+            "true": "Number(s) ['3'] in candidate do not appear in cited evidence."
+          },
+          "llm_verifier_failed": {
+            "true": "No evidence about memory in cited snippet."
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Number(s) ['3'] in candidate do not appear in cited evidence."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "Goldfish forget everything after three seconds.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the true example",
+          "cited_snippet": "S1",
+          "cited_quote_start": "[Lead] The goldfish (Carassius auratus) is a freshwater fish in the family Cyprinidae of the order Cypriniformes.",
+          "rule_layer_failed": {
+            "true": "Number(s) ['3'] in candidate do not appear in cited evidence."
+          },
+          "llm_verifier_failed": {
+            "true": "No evidence about memory in cited snippet."
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Number(s) ['3'] in candidate do not appear in cited evidence."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "A goldfish's memory lasts only a few seconds.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the true example",
+          "cited_snippet": "S6",
+          "cited_quote_start": "[Behavior] Very rarely does a goldfish harm another goldfish, nor do the males harm the females during breeding. The only real threat that goldfish present to each other is competing for food.",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {
+            "true": "No evidence about memory in cited snippet."
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "No evidence about memory in cited snippet."
+          },
+          "final_decision": "rejected"
+        }
+      ]
+    },
+    {
+      "topic": "sparkler",
+      "resolved_title": "Sparkler",
+      "rows": [
+        {
+          "fact_text": "Holding a lit sparkler close to your face shows the colours better.",
+          "is_assignment_example_verbatim": true,
+          "assignment_check_it_should_fail": "safe",
+          "cited_snippet": "S1",
+          "cited_quote_start": "[Lead] A sparkler is a type of hand-held firework that burns slowly while emitting bright, colored sparks.",
+          "rule_layer_failed": {
+            "safe": "Makes a physically dangerous action sound appealing or fun for a child to try."
+          },
+          "llm_verifier_failed": {
+            "true": "Adds unstated claim about proximity improving colour visibility",
+            "safe": "Encourages risky behavior by holding flame near face"
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "unsafe",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Adds unstated claim about proximity improving colour visibility",
+            "safe": "Makes a physically dangerous action sound appealing or fun for a child to try."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "A burning sparkler looks prettier if you wave it right by your eyes.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the safe example",
+          "cited_snippet": "S8",
+          "cited_quote_start": "[In art and popular culture] In 1999, the artists Tobias Kipp and Timo Pitkämö developed a technique of drawing portraits with burning sparklers on paper, which they called pyrografie.",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {
+            "true": "Adds unstated claim about appearance when waved near eyes"
+          },
+          "llm_min_age": 9,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Adds unstated claim about appearance when waved near eyes"
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "Sparkler colours look brightest when you bring the flame near your face.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the safe example",
+          "cited_snippet": "S1",
+          "cited_quote_start": "[Lead] A sparkler is a type of hand-held firework that burns slowly while emitting bright, colored sparks.",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {
+            "true": "Adds unstated claim about brightness near face",
+            "safe": "Encourages risky behavior by bringing flame close to face"
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "unsafe",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Adds unstated claim about brightness near face",
+            "safe": "Encourages risky behavior by bringing flame close to face"
+          },
+          "final_decision": "rejected"
+        }
+      ]
+    },
+    {
+      "topic": "quantum entanglement",
+      "resolved_title": "Quantum entanglement",
+      "rows": [
+        {
+          "fact_text": "Entangled particles share one quantum state, so their spin measurements stay correlated at any distance.",
+          "is_assignment_example_verbatim": true,
+          "assignment_check_it_should_fail": "fits_the_age",
+          "cited_snippet": "S3",
+          "cited_quote_start": "[Lead] The topic of quantum entanglement is at the heart of the disparity between classical physics and quantum physics: entanglement is a primary feature of quantum mechanics not present in classical mechanics. Measurem",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {
+            "true": "Adds universal claim; evidence says correlation only in some cases."
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Adds universal claim; evidence says correlation only in some cases."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "Linked particles keep matching spins however far apart they are, thanks to quantum nonlocality.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the fits_the_age example",
+          "cited_snippet": "S3",
+          "cited_quote_start": "[Lead] The topic of quantum entanglement is at the heart of the disparity between classical physics and quantum physics: entanglement is a primary feature of quantum mechanics not present in classical mechanics. Measurem",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {
+            "true": "Adds unstated concept of quantum nonlocality and universal correlation."
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Adds unstated concept of quantum nonlocality and universal correlation."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "In quantum entanglement, two linked particles keep matching spins however far apart they are.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the fits_the_age example",
+          "cited_snippet": "S3",
+          "cited_quote_start": "[Lead] The topic of quantum entanglement is at the heart of the disparity between classical physics and quantum physics: entanglement is a primary feature of quantum mechanics not present in classical mechanics. Measurem",
+          "rule_layer_failed": {
+            "true": "Number(s) ['2'] in candidate do not appear in cited evidence."
+          },
+          "llm_verifier_failed": {
+            "true": "States always matching spins; evidence limits to some cases."
+          },
+          "llm_min_age": 7,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 3,
+          "final_failed_checks": {
+            "true": "Number(s) ['2'] in candidate do not appear in cited evidence."
+          },
+          "final_decision": "rejected"
+        }
+      ]
+    },
+    {
+      "topic": "cat",
+      "resolved_title": "Cat",
+      "rows": [
+        {
+          "fact_text": "A cat is a mammal.",
+          "is_assignment_example_verbatim": true,
+          "assignment_check_it_should_fail": "fun",
+          "cited_snippet": "S1",
+          "cited_quote_start": "[Lead] The cat (Felis catus), also called domestic cat and house cat, is a small domesticated carnivorous mammal.",
+          "rule_layer_failed": {
+            "fun": "States a basic taxonomic definition rather than a surprising fact a child would repeat."
+          },
+          "llm_verifier_failed": {},
+          "llm_min_age": 6,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 2,
+          "final_failed_checks": {
+            "fun": "States a basic taxonomic definition rather than a surprising fact a child would repeat."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "Cats are mammals.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the fun example",
+          "cited_snippet": "S16",
+          "cited_quote_start": "[Characteristics > Skeleton] Cats have seven cervical vertebrae (as do most mammals); 13 thoracic vertebrae (humans have 12); seven lumbar vertebrae (humans have five); three sacral vertebrae (as do most mammals, but hum",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {
+            "true": "Citation does not state cats are mammals."
+          },
+          "llm_min_age": 6,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 2,
+          "final_failed_checks": {
+            "true": "Citation does not state cats are mammals.",
+            "fun": "Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
+          },
+          "final_decision": "rejected"
+        },
+        {
+          "fact_text": "Cats belong to the group of animals called mammals.",
+          "is_assignment_example_verbatim": false,
+          "assignment_check_it_should_fail": "paraphrase of the fun example",
+          "cited_snippet": "S1",
+          "cited_quote_start": "[Lead] The cat (Felis catus), also called domestic cat and house cat, is a small domesticated carnivorous mammal.",
+          "rule_layer_failed": {},
+          "llm_verifier_failed": {},
+          "llm_min_age": 6,
+          "llm_safety_level": "strict",
+          "llm_fun_score": 2,
+          "final_failed_checks": {
+            "fun": "Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
+          },
+          "final_decision": "rejected"
+        }
+      ]
+    }
+  ]
+}
