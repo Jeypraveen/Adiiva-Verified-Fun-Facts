@@ -2,16 +2,16 @@
 
 > **Recording Setup**: Split screen - **Terminal** on the left (`curl` / CLI), **Browser (`https://adiiva-verified-fun-facts.onrender.com` playground and `/docs`)** on the right. Before recording (off-screen), export `$env:ADMIN_API_KEY` in the shell so the value is never opened, typed, or echoed on screen.
 >
-> **The recall in section 3.4 can only be filmed once.** Recall is idempotent by design: a second `POST /facts/{id}/recall` returns the original tombstone with `already_recalled: true` and writes nothing new, and the fact stays gone from `/fetch`. So the "watch it disappear" moment exists exactly once on this fact. **Film section 3.4 last, in a single take.** If you need another take afterwards, say on camera that the fact was already recalled during the previous take and show `already_recalled: true` - that is still a correct demonstration of idempotence, just a different one.
+> **The recall in section 3.4 can only be filmed once.** Recall is idempotent by design: a second `POST /facts/{id}/recall` returns the original tombstone with `already_recalled: true` and writes nothing new, and the fact stays gone from `/fetch`. So the "watch it disappear" moment exists exactly once per fact you choose. **Film section 3.4 last, in a single take.** If you need another take afterwards, say on camera that the fact was already recalled during the previous take and show `already_recalled: true` - that is still a correct demonstration of idempotence, just a different one.
 >
 > **Warm the service first.** Render Free sleeps after 15 idle minutes and takes roughly 20-60 seconds to wake. Hit `/healthz` once before recording, or keep an external 10-minute pinger running, so no clip opens with a hang.
 >
-> **Say the cow fact was left active on purpose.** It is factually wrong - the trailing `"so they're very active"` clause is unsupported by its evidence - and the external judge flagged it. It was deliberately left serving so this recall could be demonstrated live; the other 7 judge-flagged facts were already recalled. Say so aloud, or a reviewer who checks the live service before watching the video sees a false fact being served to children and reads it as an escaped error rather than a staged demo.
+> **Nothing is held back from recall any more.** An earlier build deliberately left a factually wrong cattle fact serving so it could be recalled on camera; three reviewers judged that indefensible and the regenerated catalogue no longer contains it. Section 3.4 now recalls a CORRECT fact and says so aloud.
 
 ---
 
 ## `[0:00 - 0:30]` 1. Goal & Two-Path Architecture (30s)
-- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.31 to $0.34` per 1,000 kept facts - imputed from published paid rates, since both runs were on free tiers that bill zero, and that is a mean: one topic, `cow`, already costs `$0.77` per 1,000. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite. In our 2,500-request probe at `381 RPS`, local server `p99` was `34.9 milliseconds`, but the client side of that same probe saw `p99` of `585 milliseconds`; our `1,412 RPS` Locust run measured only client latency (`p99` `95 milliseconds`), and `2,000 RPS` was not reached. Live on Render + Turso the server `p99` was `44.8 milliseconds` over only 30 requests."*
+- **Say**: *"Hi, I'm presenting my verified fun-facts pipeline and catalogue for readers aged 6 to 12. Part 1 is an evidence-first generator and 7-check verifier using Groq's `gpt-oss-20b` and `gpt-oss-120b` at `$0.40` per 1,000 kept facts - imputed from published paid rates, since both runs were on free tiers that bill zero, and that is a mean: one topic, `cow`, costs `$2.97` per 1,000. Part 2 is a zero-LLM fetch service backed by an in-memory alias/SymSpell matcher, per-topic LRU cache, and durable Turso Cloud SQLite. In our 2,500-request probe at `381 RPS`, local server `p99` was `34.9 milliseconds`, but the client side of that same probe saw `p99` of `585 milliseconds`; our `1,412 RPS` Locust run measured only client latency (`p99` `95 milliseconds`), and `2,000 RPS` was not reached. Live on Render + Turso the server `p99` was `44.8 milliseconds` over only 30 requests."*
 - **Show**: Flash the Mermaid diagram in [design_note.md](design_note.md).
 
 ---
@@ -23,7 +23,7 @@
   ```
   (`--no-llm-cache` forces a real uncached run so the video shows live generation, about 15K tokens for these two topics on the Groq free tier; without the flag the answer is replayed from the disk cache.)
 - **Show & Explain**:
-  1. **Sense-split vs. thin-topic contrast**: `Mercury` splits via Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while obscure beetle `Pterostichus ebeninus` resolves to a 1-line Wikidata description and emits **`0` candidates** (`$0.000158` spent, zero padding).
+  1. **Sense-split vs. thin-topic contrast**: `Mercury` splits via Wikipedia disambiguation into **3 senses** (`planet`, `element`, `mythology`), while obscure beetle `Pterostichus ebeninus` resolves to a 1-line Wikidata description and emits **`0` candidates** (`$0.00019` spent, zero padding).
   2. **Inspect one kept JSONL record & one rejected record**:
      ```powershell
      python -c "import json; lines=[json.loads(l) for l in open('samples/ten_topics.jsonl',encoding='utf-8')]; print(json.dumps(lines[0], indent=2)); print(json.dumps([x for x in lines if x['decision']=='rejected'][0], indent=2))"
@@ -59,15 +59,22 @@
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=dog&reader_id=demo_kid_2"
      ```
      - Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`miss_recorded: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
-  4. **Public Fact Audit & Live Admin Recall (`cow` Fact Ending `"so they're very active..."`)**:
-     - Audit `fact_64908934fe01c8a6` (*"Cattle sleep only about four hours a day, so they're very active during the rest of the time."*), recall it live with reason `"unsupported clause"` using `$env:ADMIN_API_KEY` (never echoed; do not pass `-v`), then fetch `cow` with a new reader ID (`demo_kid_after_recall`) to prove it is gone:
+  4. **Public Fact Audit & Live Admin Recall (on a CORRECT fact, stated as a demonstration)**:
+     - Pick any currently served fact, show its audit record, recall it live with a reason, then
+       fetch the topic again with a fresh reader ID to prove it is gone:
      ```powershell
-     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/fact_64908934fe01c8a6/audit"
-     curl.exe -s -X POST "https://adiiva-verified-fun-facts.onrender.com/facts/fact_64908934fe01c8a6/recall" -H "X-Admin-Key: $env:ADMIN_API_KEY" -H "Content-Type: application/json" -d "{\"reason\": \"unsupported clause\"}"
-     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=cow&reader_id=demo_kid_after_recall&limit=5"
-     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/fact_64908934fe01c8a6/audit"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=octopus&reader_id=demo_pick&limit=1"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/<FACT_ID>/audit"
+     curl.exe -s -X POST "https://adiiva-verified-fun-facts.onrender.com/facts/<FACT_ID>/recall" -H "X-Admin-Key: $env:ADMIN_API_KEY" -H "Content-Type: application/json" -d "{\"reason\": \"demonstration of live recall\"}"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=octopus&reader_id=demo_after_recall&limit=5"
+     curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/<FACT_ID>/audit"
      ```
-     - Point out: `demo_kid_after_recall` receives only the 2 remaining `Cattle` facts (the recalled fact is gone immediately), `/audit` shows `status: "recalled"` with recorded reason `"unsupported clause"` persisted in Turso, and any future ingest citing that recalled evidence is held (`409`).
+     - **Say on camera that this fact is correct and is being recalled purely to demonstrate the
+       mechanism.** An earlier build left a factually wrong cattle fact serving so it could be
+       recalled here; the regenerated catalogue no longer contains it and nothing is held back.
+     - Point out: the fact disappears from `/fetch` immediately, `/audit` shows `status: "recalled"`
+       with the recorded reason persisted in Turso, repeating the call returns `already_recalled: true`,
+       and any future ingest citing that recalled evidence is held (`409`).
 
 ---
 
