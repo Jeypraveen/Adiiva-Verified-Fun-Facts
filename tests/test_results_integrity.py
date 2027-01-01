@@ -201,3 +201,37 @@ def test_published_figures_recompute_from_the_raw_sample_data() -> None:
     assert all(len(r["fact_text"]) <= 140 for r in rows)
     assert all(r["evidence"] for r in kept)
     assert all(not r["rejection_reasons"] == [] for r in rejected)
+
+
+def test_documented_test_count_matches_the_suite_actually_collected(request) -> None:
+    """Stop the documented test count drifting from reality.
+
+    Every doc edit today carried a hand-typed count, and at one point README said 85 while the
+    suite ran 86. That is precisely the class of claim-versus-artifact mismatch this submission
+    argues against elsewhere, so it should be enforced rather than re-checked by eye.
+
+    `session.testscollected` is the number pytest actually collected for this run, so running a
+    subset (`-k`) legitimately reports fewer; the check only binds on a full run.
+    """
+    import re
+
+    collected = request.session.testscollected
+    # Only bind on a whole-suite run (`pytest`, as the README and CI invoke it). Any narrowing -
+    # a named file, a -k filter, a marker - legitimately collects fewer and must not fail here.
+    narrowed = bool(
+        request.config.option.file_or_dir
+        or request.config.option.keyword
+        or getattr(request.config.option, "markexpr", "")
+    )
+    if narrowed:
+        return
+
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    documented = {int(n) for n in re.findall(r"`(\d{2,3})` offline unit", readme)}
+    documented |= {int(n) for n in re.findall(r"\((\d{2,3}) Tests, No API Keys", readme)}
+    documented |= {int(n) for n in re.findall(r"runs all `(\d{2,3})` offline tests", readme)}
+    assert documented, "no documented test count found in README.md"
+    assert documented == {collected}, (
+        f"README documents {sorted(documented)} tests but pytest collected {collected}. "
+        "Update README.md, STATUS.md and AI_USAGE.md together."
+    )
