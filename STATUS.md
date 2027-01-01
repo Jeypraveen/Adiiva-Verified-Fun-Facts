@@ -3,7 +3,7 @@
 **Snapshot Date**: `2026-12-31` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
 **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
 **Live Deployed URL**: https://adiiva-verified-fun-facts.onrender.com (Render Free `virginia` + Turso Cloud SQLite `aws-us-east-1`; `7` judge-flagged `true`/`safe`/`neutral` sample facts recalled via `POST /facts/{id}/recall`, `fact_64908934fe01c8a6` left active for live demo recall)
-**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, external `gemini-3.8-flash` judge runs, automated live API recalls, and documentation sync **complete** (`85/85` offline `pytest` passing; Docker image **UNVERIFIED** because Docker daemon was not run). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
+**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, external `gemini-3.8-flash` judge runs, automated live API recalls, and documentation sync **complete** (`87/87` offline `pytest` passing; Docker image **UNVERIFIED** because Docker daemon was not run). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
 
 ---
 
@@ -13,7 +13,7 @@
 - **API & Validation**: `FastAPI`, `Uvicorn`, `Pydantic v2`, `httpx`, `python-dotenv`.
 - **Databases**: Local `sqlite3` (WAL mode) and **Turso Cloud SQLite (`libSQL` Free Tier)** over conditional `/v2/pipeline` HTTP/2 batches (`ROLLBACK` on failed `COMMIT`).
 - **Local NLP & Fuzzy Search**: `fastembed` + `onnxruntime` (`BAAI/bge-small-en-v1.5` quantized ONNX embeddings with offline lexical fallback; never loaded on `/fetch`) and `RapidFuzz` (`DamerauLevenshtein`) with a 1-delete + 2-char prefix SymSpell index and `english_common_words.txt` guard.
-- **Testing & Load Testing**: `pytest` (`85` tests) and `Locust` (`2.49`).
+- **Testing & Load Testing**: `pytest` (`87` tests) and `Locust` (`2.49`).
 - **External Evidence APIs**: **Wikidata MediaWiki API** (`wbsearchentities`, `wbgetentities`) and **English Wikipedia MediaWiki API** (`extracts`, `opensearch`, full plain-text multi-section sampling).
 - **LLM Providers & Models**:
   - **Groq (`api.groq.com`)**: `openai/gpt-oss-20b` (generator + solo benchmark), `openai/gpt-oss-120b` (chunked `<= 7` verifier), `qwen/qwen3.8-27b` (benchmark).
@@ -24,7 +24,7 @@
 
 ## 2. Verified Deliverables & Current Metrics (From Committed JSON Artifacts)
 
-1. **Offline Test Suite**: `python -m pytest -q` -> **`85 passed`**.
+1. **Offline Test Suite**: `python -m pytest -q` -> **`87 passed`**.
 2. **10-Topic Sample Output ([samples/ten_topics.jsonl](samples/ten_topics.jsonl), [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json))**:
    - `111` JSONL lines (`69` kept, `42` rejected across 9 emitting topics + `0` candidates / `891` tokens / `$0.000158` on thin stub *Pterostichus ebeninus*).
    - `71,393` total tokens (`57,012` prompt, `14,381` completion, `8,157` reasoning), `$0.023498` total -> **`$0.3406` per 1,000 kept facts** (`<= $0.50`).
