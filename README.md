@@ -66,8 +66,8 @@ Three of these five were flagged by the judge, all on `fun` - which matches the 
 - **Deployed Base URL**: https://adiiva-verified-fun-facts.onrender.com *(OpenAPI interactive docs: https://adiiva-verified-fun-facts.onrender.com/docs)*
 > **Windows PowerShell users**: run **`curl.exe`**, not `curl`. Bare `curl` is an alias for
 > `Invoke-WebRequest` and rejects `-s` / `-X`. Also replace the trailing `\` line-continuations
-> below with a backtick `` ` ``, or put each command on one line. Every example works unchanged in
-> `bash`, `zsh` and Git Bash.
+> below with PowerShell's backtick character, or put each command on one line. Every example works
+> unchanged in `bash`, `zsh` and Git Bash.
 
 - **Public Read & Health Endpoints (No API Key, Zero LLM Calls)**:
   - `GET https://adiiva-verified-fun-facts.onrender.com/healthz` - Public health and active-catalogue summary (`status`, `backend`, `topics`, `active_facts`, `queued_misses`).
