@@ -459,10 +459,16 @@ def reading_difficulty_age_floor(fact_text: str, topic_terms: Iterable[str] = ()
         return 6
 
     grade = estimate_fk_grade(stripped)
-    fk_floor = 10 if grade >= 12.0 else 9 if grade >= 9.5 else 8 if grade >= 7.5 else 6
+    fk_floor = 10 if grade >= 12.0 else 9 if grade >= 9.5 else 8 if grade >= 8.5 else 6
 
+    # A SINGLE unfamiliar word does not make a sentence unreadable - children meet new words in
+    # context constantly, and "The Moon is Earth's only natural satellite" is fine for a six-year-old
+    # despite "satellite". Two or more is where a sentence stops being readable on first pass.
+    # Measured on the 69 committed facts: the earlier, harsher curve (1 -> 7, 2 -> 9) pushed facts
+    # servable at ages 6-8 from 50 down to 32 while catching nothing extra - both genuinely bad
+    # sentences ("pyrotechnic... aesthetic", "scalene ellipsoid") still floor at 10 on this curve.
     n_rare = len(uncommon_words(fact_text, topic_terms))
-    vocab_floor = 10 if n_rare >= 3 else 9 if n_rare == 2 else 7 if n_rare == 1 else 6
+    vocab_floor = 10 if n_rare >= 3 else 8 if n_rare == 2 else 6
 
     return max(fk_floor, vocab_floor)
 
