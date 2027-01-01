@@ -3,7 +3,7 @@
 **Snapshot Date**: `2026-12-31` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
 **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
 **Live Deployed URL**: https://adiiva-verified-fun-facts.onrender.com (Render Free `virginia` + Turso Cloud SQLite `aws-us-east-1`; `5` judge-flagged `true`/`safe` sample facts recalled via `POST /facts/{id}/recall`; no fact is reserved for the demo any more)
-**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, external `gemini-3.8-flash` judge runs, automated live API recalls, and documentation sync **complete** (`90/90` offline `pytest` passing; Docker image **UNVERIFIED** because Docker daemon was not run). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
+**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, external `gemini-3.8-flash` judge runs, automated live API recalls, and documentation sync **complete** (`90/90` offline `pytest` passing; Docker image **VERIFIED** on Docker Desktop (Windows): builds and serves `/healthz` with `200 OK`). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
 
 ---
 

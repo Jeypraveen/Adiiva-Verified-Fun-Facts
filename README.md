@@ -183,7 +183,7 @@ python -m scripts.run_evaluation
 | **Singleflight & clean `503` refund** | Concurrent `/generate` calls for the same topic coalesce into 1 run; upstream Wikipedia/Groq failures return `503` + `Retry-After` and refund the reviewer's quota slot. | `src/api.py`, `tests/test_hardening.py` |
 | **Request tracing & headers** | Every response has `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. | `src/api.py` |
 | **CI** | GitHub Actions runs all `90` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
-| **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Not verified: Docker daemon was not running on the author's machine, so the image has not been built or run.** Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
+| **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Verified 1 Jan 2027 on Docker Desktop (Windows)**: `docker build` completed in `144s` and the container served `GET /healthz` with `200 OK`, connecting to the live Turso backend (`11` topics, `53` active facts). Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
 
 ---
 
