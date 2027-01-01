@@ -2,71 +2,47 @@
   "precision_and_recall_judge_agreement": {
     "evaluation_method": "Blind external cross-provider judge agreement (gemini-3.8-flash, never used in pipeline)",
     "epistemic_label": "judge_agreement (not human-labelled ground truth)",
-    "judge_quota_status": "partial_checkpoint_quota_paused (Gemini request failed: The read operation timed out)",
-    "kept_pool_size": 69,
-    "audited_kept_count": 69,
-    "rejected_pool_total": 42,
-    "rejected_near_duplicates_excluded_from_content_recall": 2,
-    "rejected_content_pool_total": 40,
-    "rejected_content_pool_audited": 36,
-    "kept_true_and_safe_agreed_count": 62,
-    "judge_agreement_precision_true_and_safe": 0.8986,
-    "kept_all_6_checks_agreed_count": 24,
-    "judge_agreement_precision_all_checks": 0.3478,
-    "good_facts_thrown_away_count_fn": 12,
-    "agreed_content_rejections_tn": 24,
-    "judge_agreement_recall_all_checks": 0.6667,
+    "judge_quota_status": "complete",
+    "kept_pool_size": 63,
+    "audited_kept_count": 63,
+    "rejected_pool_total": 54,
+    "rejected_near_duplicates_excluded_from_content_recall": 4,
+    "rejected_content_pool_total": 50,
+    "rejected_content_pool_audited": 50,
+    "kept_true_and_safe_agreed_count": 58,
+    "judge_agreement_precision_true_and_safe": 0.9206,
+    "kept_all_6_checks_agreed_count": 27,
+    "judge_agreement_precision_all_checks": 0.4286,
+    "good_facts_thrown_away_count_fn": 15,
+    "agreed_content_rejections_tn": 35,
+    "judge_agreement_recall_all_checks": 0.6429,
     "fun_score_distribution_vs_judge": {
       "3": {
-        "kept_count": 37,
-        "judge_fun_passed": 13,
+        "kept_count": 42,
+        "judge_fun_passed": 18,
         "judge_fun_failed": 24,
-        "judge_fun_pass_rate": 0.3514
+        "judge_fun_pass_rate": 0.4286
       },
       "4": {
-        "kept_count": 32,
-        "judge_fun_passed": 20,
-        "judge_fun_failed": 12,
-        "judge_fun_pass_rate": 0.625
+        "kept_count": 21,
+        "judge_fun_passed": 12,
+        "judge_fun_failed": 9,
+        "judge_fun_pass_rate": 0.5714
       }
     },
     "kept_true_safe_disagreements": [
       {
         "topic": "octopus",
-        "fact_text": "The largest known octopus species is the giant Pacific octopus.",
+        "fact_text": "Octopuses have only one testis or ovary, not two.",
         "judge_failed": {
-          "true": "drops hedge: cited as 'often cited as the largest', not definitively the largest"
+          "safe": "mentions testis/ovary reproduction anatomy not suitable for age 6-12"
         }
       },
       {
-        "topic": "octopus",
-        "fact_text": "Octopuses have only one gonad, either a testis or an ovary, located at the back.",
+        "topic": "volcanoes",
+        "fact_text": "People have lived near volcanoes for millions of years, as shown by ancient footprints in volcanic ash.",
         "judge_failed": {
-          "safe": "mentions gonads, testis, and ovary, unsuitable biological reproductive anatomy for young kids",
-          "fits_the_age": "gonad, testis, and ovary are less suitable vocabulary for general 6-12 trivia"
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The metal element mercury can be found in old Egyptian tombs dating back to 1500 BC.",
-        "judge_failed": {
-          "true": "snippet says mercury was found, not that it can be found today (dropped tense/scope)"
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla's first film used miniature sets at 1/25–1/50 scale and 240 fps to make the monster look huge.",
-        "judge_failed": {
-          "fits_the_age": "technical terms like 1/25–1/50 scale and 240 fps are not age-appropriate",
-          "true": "snippet says miniature sets and costumes were built at scale and filmed at 240 fps, not strictly limited to the first film"
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla's size changes in each film, from 50 m to over 100 m tall.",
-        "judge_failed": {
-          "fun": "basic stat range",
-          "true": "dropped scope: changes across incarnations/films, not necessarily 'in each film'"
+          "true": "hominina footprints are not necessarily 'people'"
         }
       },
       {
@@ -78,62 +54,71 @@
         }
       },
       {
-        "topic": "cow",
-        "fact_text": "Cattle sleep only about four hours a day, so they’re very active during the rest of the time.",
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s earliest mention in the Rig Veda is as a title for another deity, not the modern Ganesha.",
         "judge_failed": {
-          "true": "added external claim not supported by snippet ('so they’re very active during the rest of the time')"
+          "fits_the_age": "mentions Rig Veda and scholarly textual distinction that is dry and hard for 6-12 year olds",
+          "fun": "academic textual origin detail",
+          "true": "the snippet states the title Ganapati occurs, not that Ganesha was mentioned"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Lionel Messi travelled to Haiti in 2010 to help children after the earthquake.",
+        "judge_failed": {
+          "true": "snippet specifies it was to bring awareness to their plight rather than directly to help them",
+          "fun": "routine celebrity goodwill visit"
         }
       }
     ],
     "kept_any_check_disagreements": [
       {
         "topic": "octopus",
-        "fact_text": "The largest known octopus species is the giant Pacific octopus.",
+        "fact_text": "Octopuses can live up to four years.",
         "judge_failed": {
-          "true": "drops hedge: cited as 'often cited as the largest', not definitively the largest"
+          "fun": "not engaging enough for a child to repeat"
         }
       },
       {
         "topic": "octopus",
-        "fact_text": "The first recorded octopus name, Octopoda, was given in 1818 by William Leach.",
+        "fact_text": "Octopuses are soft and have no bones.",
         "judge_failed": {
-          "fun": "dry taxonomic naming history"
+          "fun": "basic description that is common knowledge"
         }
       },
       {
         "topic": "octopus",
-        "fact_text": "Octopuses have only one gonad, either a testis or an ovary, located at the back.",
+        "fact_text": "Octopuses can crawl slowly on the ocean floor.",
         "judge_failed": {
-          "safe": "mentions gonads, testis, and ovary, unsuitable biological reproductive anatomy for young kids",
-          "fits_the_age": "gonad, testis, and ovary are less suitable vocabulary for general 6-12 trivia"
+          "fun": "not surprising or engaging"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopuses have only one testis or ovary, not two.",
+        "judge_failed": {
+          "safe": "mentions testis/ovary reproduction anatomy not suitable for age 6-12"
+        }
+      },
+      {
+        "topic": "octopus",
+        "fact_text": "Octopuses have two eyes and a beaked mouth at the center of their arms.",
+        "judge_failed": {
+          "fun": "basic anatomical description"
         }
       },
       {
         "topic": "volcanoes",
-        "fact_text": "A volcano is a vent that lets hot lava, ash, and gases escape from below the surface.",
+        "fact_text": "People have lived near volcanoes for millions of years, as shown by ancient footprints in volcanic ash.",
         "judge_failed": {
-          "fun": "basic textbook definition"
+          "true": "hominina footprints are not necessarily 'people'"
         }
       },
       {
         "topic": "volcanoes",
-        "fact_text": "The Deep Earth Carbon Degassing Project watches nine volcanoes, two of which are Decade volcanoes.",
+        "fact_text": "Volcanoes can be called erupting, active, dormant, or extinct, but these labels are not always clear-cut.",
         "judge_failed": {
-          "fun": "boring bureaucratic monitoring fact"
-        }
-      },
-      {
-        "topic": "volcanoes",
-        "fact_text": "Volcanoes are described as erupting, active, dormant, or extinct, but the categories overlap.",
-        "judge_failed": {
-          "fun": "dry discussion of classification terminology overlap"
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "Ancient people may have used the Moon's phases to keep time in cave paintings 40,000 years ago.",
-        "judge_failed": {
-          "clear_on_its_own": "awkward phrasing ('keep time in cave paintings')"
+          "fun": "dry terminology description"
         }
       },
       {
@@ -145,23 +130,16 @@
       },
       {
         "topic": "the moon",
-        "fact_text": "The Moon's shape is a slightly scalene ellipsoid, stretched by Earth's gravity.",
+        "fact_text": "The Moon is about 40% farther from Earth in five billion years.",
         "judge_failed": {
-          "fits_the_age": "terms like 'scalene ellipsoid' are too complex for ages 6-12"
+          "clear_on_its_own": "grammatically garbled tense ('is about 40% farther ... in five billion years')"
         }
       },
       {
         "topic": "the moon",
-        "fact_text": "The Moon's average daytime radiation is 1.369 millisieverts per day, more than twice the level on the International Space Station.",
+        "fact_text": "The Moon's orbit is not a perfect circle but slightly elliptical.",
         "judge_failed": {
-          "fits_the_age": "millisieverts is too technical for readers aged 6 to 12"
-        }
-      },
-      {
-        "topic": "the moon",
-        "fact_text": "The Moon's distance from Earth is about 384,404 km, or 1.3 light‑seconds.",
-        "judge_failed": {
-          "fun": "basic orbital distance measurement"
+          "fun": "basic textbook description of an orbit"
         }
       },
       {
@@ -173,88 +151,52 @@
       },
       {
         "topic": "the moon",
-        "fact_text": "The Moon's orbit is slightly elliptical, changing distance from 356,400 km to 406,700 km.",
+        "fact_text": "The Moon is a differentiated body with a crust, mantle, and small core.",
         "judge_failed": {
-          "fun": "basic orbital distance statistics"
+          "fits_the_age": "technical terms like 'differentiated body' are difficult for ages 6-12",
+          "fun": "dry textbook definition"
+        }
+      },
+      {
+        "topic": "the moon",
+        "fact_text": "The Moon orbits Earth in an elliptical path, moving from 356,400 km to 406,700 km.",
+        "judge_failed": {
+          "fun": "dry orbital distance statistics"
         }
       },
       {
         "topic": "Mercury",
-        "fact_text": "The metal element mercury is also called quicksilver.",
+        "fact_text": "The planet Mercury is the first planet from the Sun and the smallest in the Solar System.",
         "judge_failed": {
-          "fun": "basic alternate name definition"
+          "fun": "basic classification or standard textbook definition"
         }
       },
       {
         "topic": "Mercury",
-        "fact_text": "In Roman mythology, Mercury is the god of trade, thieves, and travelers.",
+        "fact_text": "In Roman mythology, Mercury is the son of Maia and Jupiter.",
         "judge_failed": {
-          "fun": "basic mythological domain listing"
+          "fun": "basic genealogical fact not particularly engaging"
         }
       },
       {
         "topic": "Mercury",
-        "fact_text": "In Roman mythology, Mercury's temple was built in 495 BC in the Circus Maximus.",
+        "fact_text": "In Roman mythology, Mercury has a festival called Mercuralia on May 15.",
         "judge_failed": {
-          "fun": "basic historical building date and location"
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The metal element mercury can be found in old Egyptian tombs dating back to 1500 BC.",
-        "judge_failed": {
-          "true": "snippet says mercury was found, not that it can be found today (dropped tense/scope)"
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The metal element mercury is very rare in Earth's crust, only 0.08 parts per million.",
-        "judge_failed": {
-          "fun": "dry chemical abundance statistic"
-        }
-      },
-      {
-        "topic": "Mercury",
-        "fact_text": "The planet Mercury was first seen with a telescope by Thomas Harriot and Galileo in 1610.",
-        "judge_failed": {
-          "fun": "standard historical observation record"
+          "fun": "dry calendar/festival fact"
         }
       },
       {
         "topic": "Godzilla",
-        "fact_text": "Godzilla first appeared in the 1954 film directed by Ishirō Honda.",
+        "fact_text": "Godzilla first appeared in a 1954 film directed by Ishirō Honda.",
         "judge_failed": {
-          "fun": "basic trivia about film debut"
+          "fun": "basic film debut credit and director fact"
         }
       },
       {
         "topic": "Godzilla",
-        "fact_text": "Godzilla has appeared in 33 Japanese films, five American films, and many games and books.",
+        "fact_text": "Godzilla has been shown in many media, including 33 Japanese films, 5 American films, games, books, and TV.",
         "judge_failed": {
-          "fun": "dry list of media appearances"
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla's first film used miniature sets at 1/25–1/50 scale and 240 fps to make the monster look huge.",
-        "judge_failed": {
-          "fits_the_age": "technical terms like 1/25–1/50 scale and 240 fps are not age-appropriate",
-          "true": "snippet says miniature sets and costumes were built at scale and filmed at 240 fps, not strictly limited to the first film"
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla's costume is usually a latex suit, but the character has also been made with animatronics and CGI.",
-        "judge_failed": {
-          "fun": "ordinary technical description of practical effects and CGI"
-        }
-      },
-      {
-        "topic": "Godzilla",
-        "fact_text": "Godzilla's size changes in each film, from 50 m to over 100 m tall.",
-        "judge_failed": {
-          "fun": "basic stat range",
-          "true": "dropped scope: changes across incarnations/films, not necessarily 'in each film'"
+          "fun": "routine list of franchise media numbers"
         }
       },
       {
@@ -267,23 +209,9 @@
       },
       {
         "topic": "Ganesha",
-        "fact_text": "Ganesha is worshipped by traders and merchants in early inscriptions.",
+        "fact_text": "Ganesha is celebrated in a ten‑day festival that starts in late August or early September.",
         "judge_failed": {
-          "fun": "dry historical fact about merchant worship"
-        }
-      },
-      {
-        "topic": "Ganesha",
-        "fact_text": "Ganesha’s image appears on Indonesian university logos and city seals.",
-        "judge_failed": {
-          "fun": "basic administrative trivia"
-        }
-      },
-      {
-        "topic": "Ganesha",
-        "fact_text": "Ganesha is known as the Lord of Obstacles, removing both material and spiritual barriers.",
-        "judge_failed": {
-          "neutral": "religious belief stated as objective fact without attribution"
+          "fun": "standard festival timing fact"
         }
       },
       {
@@ -295,6 +223,13 @@
       },
       {
         "topic": "Ganesha",
+        "fact_text": "Ganesha’s four arms are common in his statues.",
+        "judge_failed": {
+          "fun": "routine iconographic description"
+        }
+      },
+      {
+        "topic": "Ganesha",
         "fact_text": "Ganesha’s statues were common in India by the 6th century.",
         "judge_failed": {
           "fun": "dry historical fact about statue prevalence"
@@ -302,16 +237,16 @@
       },
       {
         "topic": "Ganesha",
-        "fact_text": "Ganesha’s head is that of an elephant, a feature seen in many statues.",
+        "fact_text": "Ganesha is sometimes called Ganapati, meaning “ruler of a group.”",
         "judge_failed": {
-          "fun": "basic visual description"
+          "fun": "straightforward linguistic etymology"
         }
       },
       {
         "topic": "Ganesha",
-        "fact_text": "Ganesha is worshipped on many occasions, especially when starting a new venture.",
+        "fact_text": "Ganesha is worshipped by traders and merchants in early inscriptions.",
         "judge_failed": {
-          "fun": "generic religious practice description"
+          "fun": "dry historical fact about merchant worship"
         }
       },
       {
@@ -323,127 +258,119 @@
         }
       },
       {
-        "topic": "fireworks",
-        "fact_text": "In Hungary, fireworks are used on 20 August, a national celebration day.",
+        "topic": "Ganesha",
+        "fact_text": "Ganesha’s earliest mention in the Rig Veda is as a title for another deity, not the modern Ganesha.",
         "judge_failed": {
-          "fun": "routine holiday calendar fact"
+          "fits_the_age": "mentions Rig Veda and scholarly textual distinction that is dry and hard for 6-12 year olds",
+          "fun": "academic textual origin detail",
+          "true": "the snippet states the title Ganapati occurs, not that Ganesha was mentioned"
         }
       },
       {
         "topic": "fireworks",
-        "fact_text": "A bang sound in fireworks is like an artillery cannon being fired and is the most common effect.",
+        "fact_text": "A crackle is an intermittent popping or clicking sound heard in fireworks.",
         "judge_failed": {
-          "fun": "basic description of the sound and frequency of bangs"
+          "fun": "bare definition of an everyday sound"
         }
       },
       {
         "topic": "fireworks",
-        "fact_text": "The earliest fireworks came from China during the Song dynasty (960–1279).",
+        "fact_text": "In France, fireworks are traditionally displayed on the eve of Bastille day to commemorate the French revolution.",
         "judge_failed": {
-          "fun": "standard textbook historical fact"
-        }
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "Fireworks are low explosive pyrotechnic devices used for aesthetic and entertainment purposes.",
-        "judge_failed": {
-          "fits_the_age": "uses advanced technical vocabulary like 'aesthetic and entertainment purposes'",
-          "fun": "bare textbook definition"
-        }
-      },
-      {
-        "topic": "fireworks",
-        "fact_text": "In France, fireworks are traditionally displayed on the eve of Bastille Day to commemorate the French Revolution.",
-        "judge_failed": {
-          "fun": "standard holiday and history fact"
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "The word cattle comes from a medieval word meaning movable personal property.",
-        "judge_failed": {
-          "fun": "basic etymology definition"
-        }
-      },
-      {
-        "topic": "cow",
-        "fact_text": "Cattle sleep only about four hours a day, so they’re very active during the rest of the time.",
-        "judge_failed": {
-          "true": "added external claim not supported by snippet ('so they’re very active during the rest of the time')"
+          "fun": "routine holiday description"
         }
       },
       {
         "topic": "Lionel Messi",
-        "fact_text": "Lionel Messi was born on 24 June 1987 in Rosario, Argentina.",
+        "fact_text": "Lionel Messi has won six European Golden Shoes.",
         "judge_failed": {
-          "fun": "routine biographical birth fact"
+          "fun": "standard sports award statistic"
         }
       },
       {
         "topic": "Lionel Messi",
-        "fact_text": "Messi made his La Liga debut for Barcelona on 16 October 2004, at 17 years old.",
+        "fact_text": "Lionel Messi has won eight Ballons d'Or during his career.",
         "judge_failed": {
-          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
-          "fun": "standard sports debut record"
+          "fun": "standard sports award statistic"
         }
       },
       {
         "topic": "Lionel Messi",
-        "fact_text": "Messi was named to Time's 100 most influential people list in 2011, 2012, and 2023.",
+        "fact_text": "Lionel Messi was among Time 100 in 2011, 2012 and 2023.",
         "judge_failed": {
-          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
-          "fun": "routine magazine list ranking"
+          "clear_on_its_own": "Time 100 needs context as a list or magazine feature",
+          "fun": "standard media list inclusion"
         }
       },
       {
         "topic": "Lionel Messi",
-        "fact_text": "Messi is a UNICEF Goodwill Ambassador and has visited Haiti in 2010 to support children.",
+        "fact_text": "Lionel Messi travelled to Haiti in 2010 to help children after the earthquake.",
         "judge_failed": {
-          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
-          "fun": "standard charity appointment notice"
+          "true": "snippet specifies it was to bring awareness to their plight rather than directly to help them",
+          "fun": "routine celebrity goodwill visit"
         }
       },
       {
         "topic": "Lionel Messi",
-        "fact_text": "Messi played for Argentina's U20 team in 2004 and helped win the 2005 FIFA World Youth Championship.",
+        "fact_text": "Lionel Messi began his international career with Argentina's U20 team in 2004.",
         "judge_failed": {
-          "clear_on_its_own": "uses 'Messi' without full name Lionel Messi on standalone presentation",
-          "fun": "routine tournament career milestone"
+          "fun": "routine career timeline detail"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Lionel Messi started playing for Newell's Old Boys when he was seven years old.",
+        "judge_failed": {
+          "fun": "routine childhood soccer start"
+        }
+      },
+      {
+        "topic": "Lionel Messi",
+        "fact_text": "Lionel Messi made his La Liga debut for Barcelona on 16 October 2004 at 17 years old.",
+        "judge_failed": {
+          "fun": "routine sports career debut detail"
         }
       }
     ],
     "good_facts_thrown_away_examples": [
       {
         "topic": "octopus",
-        "fact_text": "The spoon-armed octopus can live 1,000 m deep in cold Arctic waters.",
+        "fact_text": "Octopuses can live in water as deep as 2,000 meters.",
         "pipeline_rejection_reasons": [
-          "true: Adds unstated detail about cold Arctic waters"
+          "true: Generalizes depth capability from a specific species to all octopuses."
         ]
       },
       {
         "topic": "octopus",
-        "fact_text": "The giant Pacific octopus can weigh up to 50 kg and stretch its arms 4.8 m wide.",
+        "fact_text": "Octopuses can live in very cold water, even -1.8°C.",
         "pipeline_rejection_reasons": [
-          "true: Alters measurement from arm span to arm width"
+          "true: Claim applies to all octopuses, but evidence only mentions specific species."
         ]
       },
       {
-        "topic": "octopus",
-        "fact_text": "An octopus can be found as deep as 6,957 m, the deepest recorded for any octopus.",
+        "topic": "volcanoes",
+        "fact_text": "Most volcanoes on Earth are underwater because many plate boundaries are below sea level.",
         "pipeline_rejection_reasons": [
-          "true: Claims deepest record for any octopus, not supported by evidence."
+          "true: Adds causal clause \"because\" not present in the source."
+        ]
+      },
+      {
+        "topic": "volcanoes",
+        "fact_text": "Scientists count over ten thousand volcano eruptions in the last 11,700 years, showing how often volcanoes erupt.",
+        "pipeline_rejection_reasons": [
+          "true: Number(s) ['10'] in candidate do not appear in cited evidence."
         ]
       },
       {
         "topic": "the moon",
-        "fact_text": "Five retroreflectors on the Moon let scientists measure its distance with lasers.",
+        "fact_text": "The Moon takes about 29.5 days to complete one orbit relative to the Sun.",
         "pipeline_rejection_reasons": [
-          "true: Adds unstated fact about measuring distance"
+          "true: Alters scope by omitting the Earth reference present in the source"
         ]
       },
       {
         "topic": "Mercury",
-        "fact_text": "The planet Mercury has the most eccentric orbit of all the planets, swinging 46 to 70 million km from the Sun.",
+        "fact_text": "The planet Mercury has the most eccentric orbit of all the planets, swinging from 46 million to 70 million km from the Sun.",
         "pipeline_rejection_reasons": [
           "true: Number(s) ['46', '70'] in candidate do not appear in cited evidence."
         ]
@@ -457,24 +384,32 @@
       },
       {
         "topic": "Godzilla",
-        "fact_text": "In 1964, Godzilla became a hero after fighting the giant monster King Ghidorah.",
+        "fact_text": "Godzilla's roar is written as \"Skreeeonk!\" in some comics.",
+        "pipeline_rejection_reasons": [
+          "clear_on_its_own: Must be exactly one standalone sentence (detected 2 clauses/sentences)."
+        ]
+      },
+      {
+        "topic": "Godzilla",
+        "fact_text": "Godzilla's costume was made of fabric and cushions coated in latex.",
         "pipeline_rejection_reasons": [
           "neutral: States an in-universe fictional attribute as real-world fact without framing the movie, book, or story."
         ]
       },
       {
         "topic": "Godzilla",
-        "fact_text": "Godzilla is considered the original radioactive superhero, predating Spider-Man.",
+        "fact_text": "In 1964, Godzilla became a hero when he fought the giant three‑headed monster Ghidorah.",
         "pipeline_rejection_reasons": [
-          "fits_the_age: Reading complexity (Flesch-Kincaid grade 19.0) is too dense for ages 6 to 12.",
+          "true: Number(s) ['3'] in candidate do not appear in cited evidence.",
           "neutral: States an in-universe fictional attribute as real-world fact without framing the movie, book, or story."
         ]
       },
       {
         "topic": "Godzilla",
-        "fact_text": "Godzilla's name may come from a Toho employee nicknamed Gujira, a mix of gorilla and whale.",
+        "fact_text": "Godzilla is considered the original radioactive superhero, before Spider‑Man.",
         "pipeline_rejection_reasons": [
-          "true: Uses hedging language ('may') not allowed"
+          "fits_the_age: Reading complexity (Flesch-Kincaid grade 17.8) is too dense for ages 6 to 12.",
+          "neutral: States an in-universe fictional attribute as real-world fact without framing the movie, book, or story."
         ]
       },
       {
@@ -486,17 +421,22 @@
       },
       {
         "topic": "cow",
-        "fact_text": "Cattle are large, cloven‑hooved herbivores that walk on two toes.",
+        "fact_text": "Cattle have a nine‑month pregnancy, like a human baby.",
         "pipeline_rejection_reasons": [
-          "true: Adds unstated claim that cattle are herbivores.",
-          "fun: Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
+          "true: Adds comparison to human babies, which is not in the cited snippet."
         ]
       },
       {
         "topic": "cow",
-        "fact_text": "The ox, a type of cattle, is one of the 12 animals in the Chinese zodiac cycle.",
+        "fact_text": "Cattle sleep only about four hours each day.",
         "pipeline_rejection_reasons": [
-          "true: Adds unstated claim that an ox is a type of cattle.",
+          "true: Adds unstated qualifier \"only\" altering source meaning"
+        ]
+      },
+      {
+        "topic": "cow",
+        "fact_text": "Cattle are large animals that walk on two toes.",
+        "pipeline_rejection_reasons": [
           "fun: Low fun_score (2/5): too ordinary or textbook-like for kids to repeat."
         ]
       }
@@ -504,38 +444,38 @@
   },
   "cost_analysis": {
     "sample_topics_count": 10,
-    "kept_facts_count": 69,
-    "rejected_candidates_count": 42,
-    "candidates_stopped_by_0_usd_deterministic_precheck": 22,
-    "total_sample_cost_usd": 0.023498,
-    "measured_cost_per_1000_kept_usd": 0.3406,
+    "kept_facts_count": 63,
+    "rejected_candidates_count": 54,
+    "candidates_stopped_by_0_usd_deterministic_precheck": 18,
+    "total_sample_cost_usd": 0.025412,
+    "measured_cost_per_1000_kept_usd": 0.4034,
     "target_cap_per_1000_kept_usd": 0.5,
     "where_the_money_goes_per_1000_kept_usd": {
-      "generator_input_gpt_oss_20b": 0.0644,
-      "generator_visible_output_gpt_oss_20b": 0.0183,
-      "generator_reasoning_tokens_gpt_oss_20b": 0.0017,
-      "verifier_input_gpt_oss_120b": 0.1476,
-      "verifier_visible_output_gpt_oss_120b": 0.028,
-      "verifier_reasoning_tokens_gpt_oss_120b": 0.0805,
+      "generator_input_gpt_oss_20b": 0.0767,
+      "generator_visible_output_gpt_oss_20b": 0.0193,
+      "generator_reasoning_tokens_gpt_oss_20b": 0.0009,
+      "verifier_input_gpt_oss_120b": 0.1693,
+      "verifier_visible_output_gpt_oss_120b": 0.0348,
+      "verifier_reasoning_tokens_gpt_oss_120b": 0.1024,
       "wikimedia_retrieval_and_local_onnx_embeddings": 0.0
     },
     "where_the_money_goes_share_pct": {
-      "generator_stage_pct": 24.8,
-      "verifier_stage_pct": 75.2,
-      "reasoning_tokens_share_of_total_cost_pct": 24.2,
-      "spent_on_kept_candidates_pct": 71.6,
-      "spent_on_rejected_and_thin_overhead_pct": 28.4
+      "generator_stage_pct": 24.0,
+      "verifier_stage_pct": 76.0,
+      "reasoning_tokens_share_of_total_cost_pct": 25.6,
+      "spent_on_kept_candidates_pct": 60.8,
+      "spent_on_rejected_and_thin_overhead_pct": 39.2
     },
-    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.2727,
-    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": -0.028
+    "fix1_chunked_verifier_rerun_cost_per_1000_kept_usd": 0.4318,
+    "fix1_same_3_topics_cost_delta_per_1000_kept_usd": 0.1012
   },
   "rejection_breakdown_10_sample_topics": {
-    "true": 24,
-    "clear_on_its_own": 11,
-    "new": 2,
-    "neutral": 4,
-    "fits_the_age": 3,
-    "fun": 5
+    "true": 30,
+    "fun": 8,
+    "new": 5,
+    "neutral": 9,
+    "clear_on_its_own": 5,
+    "fits_the_age": 2
   },
   "uncached_rerun_comparability": {
     "mode": "Two fresh live uncached passes (Run A vs Run B, temperature=0.0, verifier_batch_size=7, max_output_tokens=3200, dedupe_scope='batch_only')",
@@ -544,114 +484,118 @@
       "octopus",
       "the moon"
     ],
-    "live_tokens_spent": 43686,
-    "live_reasoning_tokens_spent": 4282,
+    "live_tokens_spent": 42560,
+    "live_reasoning_tokens_spent": 5115,
     "live_api_calls": {
       "gpt_oss_20b_generate": 6,
-      "gpt_oss_120b_verify": 12,
-      "total": 18
+      "gpt_oss_120b_verify": 10,
+      "total": 16
     },
     "verifier_incomplete_rejections_count": 0,
-    "total_kept_across_6_runs": 53,
-    "total_paid_equivalent_cost_usd": 0.014454,
-    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.2727,
-    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.3007,
-    "cost_delta_per_1000_kept_usd_same_3_topics": -0.028,
+    "total_kept_across_6_runs": 33,
+    "total_paid_equivalent_cost_usd": 0.01425,
+    "measured_cost_per_1000_kept_usd_fix1_reruns": 0.4318,
+    "pre_fix1_same_3_topics_cost_per_1000_kept_usd": 0.3306,
+    "cost_delta_per_1000_kept_usd_same_3_topics": 0.1012,
     "stays_under_0_50_usd_cap": true,
-    "mean_semantic_overlap_rate": 0.8083,
-    "mean_symmetric_semantic_overlap_rate": 0.8283,
+    "mean_semantic_overlap_rate": 1.0,
+    "mean_symmetric_semantic_overlap_rate": 1.0,
     "per_topic": [
       {
         "topic": "Godzilla",
-        "run_a_kept_count": 8,
+        "run_a_kept_count": 6,
         "run_b_kept_count": 6,
-        "kept_count_abs_diff": 2,
-        "run_a_rejected_count": 5,
-        "run_b_rejected_count": 6,
-        "run_a_rejection_breakdown": {
-          "neutral": 5,
-          "fits_the_age": 2
-        },
-        "run_b_rejection_breakdown": {
-          "neutral": 4,
-          "new": 1,
-          "fits_the_age": 2,
-          "true": 1
-        },
-        "semantic_fact_overlap_rate_cos_0_78": 0.625,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 0.6667,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.6429,
-        "mean_best_pair_cosine": 0.8565
-      },
-      {
-        "topic": "octopus",
-        "run_a_kept_count": 10,
-        "run_b_kept_count": 9,
-        "kept_count_abs_diff": 1,
-        "run_a_rejected_count": 2,
-        "run_b_rejected_count": 4,
-        "run_a_rejection_breakdown": {
-          "true": 2
-        },
-        "run_b_rejection_breakdown": {
-          "true": 4
-        },
-        "semantic_fact_overlap_rate_cos_0_78": 0.8,
-        "b_to_a_semantic_overlap_rate_cos_0_78": 0.8889,
-        "symmetric_semantic_overlap_rate_cos_0_78": 0.8421,
-        "mean_best_pair_cosine": 0.953
-      },
-      {
-        "topic": "the moon",
-        "run_a_kept_count": 10,
-        "run_b_kept_count": 10,
         "kept_count_abs_diff": 0,
-        "run_a_rejected_count": 3,
-        "run_b_rejected_count": 3,
+        "run_a_rejected_count": 7,
+        "run_b_rejected_count": 7,
         "run_a_rejection_breakdown": {
+          "neutral": 6,
           "clear_on_its_own": 1,
-          "true": 2
+          "true": 1,
+          "fits_the_age": 1
         },
         "run_b_rejection_breakdown": {
+          "neutral": 6,
           "clear_on_its_own": 1,
-          "true": 2
+          "true": 1,
+          "fits_the_age": 1
         },
         "semantic_fact_overlap_rate_cos_0_78": 1.0,
         "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
         "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
         "mean_best_pair_cosine": 1.0
+      },
+      {
+        "topic": "octopus",
+        "run_a_kept_count": 4,
+        "run_b_kept_count": 4,
+        "kept_count_abs_diff": 0,
+        "run_a_rejected_count": 9,
+        "run_b_rejected_count": 9,
+        "run_a_rejection_breakdown": {
+          "true": 7,
+          "fun": 5
+        },
+        "run_b_rejection_breakdown": {
+          "true": 7,
+          "fun": 2
+        },
+        "semantic_fact_overlap_rate_cos_0_78": 1.0,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
+        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
+        "mean_best_pair_cosine": 1.0
+      },
+      {
+        "topic": "the moon",
+        "run_a_kept_count": 7,
+        "run_b_kept_count": 6,
+        "kept_count_abs_diff": 1,
+        "run_a_rejected_count": 6,
+        "run_b_rejected_count": 7,
+        "run_a_rejection_breakdown": {
+          "true": 5,
+          "new": 1
+        },
+        "run_b_rejection_breakdown": {
+          "true": 5,
+          "new": 2
+        },
+        "semantic_fact_overlap_rate_cos_0_78": 1.0,
+        "b_to_a_semantic_overlap_rate_cos_0_78": 1.0,
+        "symmetric_semantic_overlap_rate_cos_0_78": 1.0,
+        "mean_best_pair_cosine": 0.9449
       }
     ],
     "secondary_comparison_vs_pre_fix1_ten_topics_jsonl": {
       "note": "samples/ten_topics.jsonl (the current, post-Fix-1 file generated at temperature=0.0 with canonical candidate sorting) is the comparison baseline; the 'old'/'pre_fix1' key names are legacy.",
-      "mean_old_to_run_a_overlap_cos_0_78": 0.8631,
-      "mean_old_to_run_b_overlap_cos_0_78": 0.9107,
+      "mean_old_to_run_a_overlap_cos_0_78": 0.9048,
+      "mean_old_to_run_b_overlap_cos_0_78": 0.9048,
       "per_topic": [
         {
           "topic": "Godzilla",
-          "old_ten_topics_kept_count": 7,
-          "run_a_kept_count": 8,
+          "old_ten_topics_kept_count": 6,
+          "run_a_kept_count": 6,
           "run_b_kept_count": 6,
-          "old_to_run_a_overlap_cos_0_78": 0.7143,
-          "old_to_run_b_overlap_cos_0_78": 0.8571,
-          "symmetric_old_vs_run_a_cos_0_78": 0.7333,
-          "symmetric_old_vs_run_b_cos_0_78": 0.9231
+          "old_to_run_a_overlap_cos_0_78": 1.0,
+          "old_to_run_b_overlap_cos_0_78": 1.0,
+          "symmetric_old_vs_run_a_cos_0_78": 1.0,
+          "symmetric_old_vs_run_b_cos_0_78": 1.0
         },
         {
           "topic": "octopus",
-          "old_ten_topics_kept_count": 8,
-          "run_a_kept_count": 10,
-          "run_b_kept_count": 9,
-          "old_to_run_a_overlap_cos_0_78": 0.875,
-          "old_to_run_b_overlap_cos_0_78": 0.875,
-          "symmetric_old_vs_run_a_cos_0_78": 0.8333,
-          "symmetric_old_vs_run_b_cos_0_78": 0.8824
+          "old_ten_topics_kept_count": 7,
+          "run_a_kept_count": 4,
+          "run_b_kept_count": 4,
+          "old_to_run_a_overlap_cos_0_78": 0.7143,
+          "old_to_run_b_overlap_cos_0_78": 0.7143,
+          "symmetric_old_vs_run_a_cos_0_78": 0.8182,
+          "symmetric_old_vs_run_b_cos_0_78": 0.8182
         },
         {
           "topic": "the moon",
-          "old_ten_topics_kept_count": 10,
-          "run_a_kept_count": 10,
-          "run_b_kept_count": 10,
+          "old_ten_topics_kept_count": 8,
+          "run_a_kept_count": 7,
+          "run_b_kept_count": 6,
           "old_to_run_a_overlap_cos_0_78": 1.0,
           "old_to_run_b_overlap_cos_0_78": 1.0,
           "symmetric_old_vs_run_a_cos_0_78": 1.0,
@@ -660,5 +604,5 @@
       ]
     }
   },
-  "judge_tokens_used": 30600
+  "judge_tokens_used": 56930
 }

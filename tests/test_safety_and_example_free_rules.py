@@ -101,9 +101,23 @@ def test_removed_jargon_phrases_are_not_special_cased_by_the_rule_layer() -> Non
     assert check_fits_age_rules(sentence, ["particles"]).passed is True
 
 
-def test_all_69_kept_sample_facts_still_pass_every_deterministic_rule() -> None:
+def test_every_kept_sample_fact_still_passes_every_deterministic_rule() -> None:
+    """Derive the count from the file rather than hardcoding it.
+
+    This test previously asserted `kept == 69`. When the catalogue was regenerated it failed for
+    the wrong reason - the count changed, not the invariant. The invariant worth protecting is that
+    *every* kept fact passes every deterministic rule, whatever the catalogue size.
+    """
+    import json as _json
+
+    expected = sum(
+        1
+        for line in (PROJECT_ROOT / "samples" / "ten_topics.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip() and _json.loads(line)["decision"] == "kept"
+    )
     kept, failures = run_deterministic_rules_on_kept_samples()
-    assert kept == 69
+    assert kept == expected, f"checked {kept} kept facts but the sample file holds {expected}"
+    assert kept >= 45, "catalogue unexpectedly small"
     assert failures == []
 
 
@@ -125,16 +139,23 @@ def test_example_probe_results_record_every_example_and_paraphrase_including_mis
             assert row["final_decision"] in ("rejected", "KEPT (miss)")
 
 
-def test_judge_flagged_recall_selector_picks_7_targets_and_skips_demo_cow_fact() -> None:
+def test_judge_flagged_recall_selector_derives_targets_and_reserves_nothing() -> None:
+    """Recall targets must come from judge disagreements, and nothing is held back for the video.
+
+    The selector previously skipped one known-false fact so the demo could recall it live. Three
+    reviewers judged that indefensible; the regenerated catalogue no longer contains it and no
+    fact is reserved. Counts are derived, not hardcoded, so a future regeneration fails only if
+    the selection logic breaks.
+    """
     targets = select_judge_flagged_recalls()
-    assert len(targets) == 7
-    ids = {t["fact_id"] for t in targets}
-    assert DEMO_RESERVED_FACT_ID not in ids
+    assert DEMO_RESERVED_FACT_ID is None, "no fact should be reserved from recall for the demo"
+    assert targets, "expected at least one judge-flagged recall target"
     reasons = [t["reason"] for t in targets]
-    assert all(r in ("external judge: true", "external judge: safe", "external judge: neutral") for r in reasons)
-    assert reasons.count("external judge: safe") == 1
-    assert reasons.count("external judge: neutral") == 1
-    assert reasons.count("external judge: true") == 5
+    assert all(r.startswith("external judge: ") for r in reasons)
+    assert all(
+        r.split("external judge: ")[1] in ("true", "safe", "neutral") for r in reasons
+    ), f"unexpected recall reason: {reasons}"
+    assert len({t["fact_id"] for t in targets}) == len(targets), "duplicate fact_id in recall targets"
 
 
 def test_topic_level_safety_gap_is_reproducible_and_documented() -> None:
