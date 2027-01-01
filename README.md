@@ -63,7 +63,7 @@ The service runs on **Render Free** (`512 MB` RAM) backed by **Turso Free** (`aw
   - **Why 9 topic names appear in the JSONL lines, not 10**: the 10th topic, *Pterostichus ebeninus* (an obscure ground beetle), resolved to a single Wikidata description line ("species of insect"). The generator returned **0 candidates** rather than padding, so it contributes **0 JSONL lines** (`0` kept, `0` rejected; `$0.000158` / `891` tokens logged in [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json)).
 - `results/` - Reproducible measured outputs ([results/benchmark_results.json](results/benchmark_results.json), [results/evaluation_results.json](results/evaluation_results.json), [results/load_test_results.json](results/load_test_results.json)).
 - `src/` - Core implementation (`config.py`, `models.py`, `cache.py`, `llm_client.py`, `evidence.py`, `checks.py`, `judge.py`, `pipeline.py`, `db.py`, `matcher.py`, `catalogue.py`, `metrics.py`, `playground.py`, `api.py`).
-- `tests/` - `84` offline unit, hardening, security, and artifact-integrity tests (`pytest`).
+- `tests/` - `85` offline unit, hardening, security, and artifact-integrity tests (`pytest`).
 
 ---
 
@@ -92,7 +92,7 @@ Variables in `.env`:
 - `ADMIN_API_KEY`: Protects admin-only mutations (`POST /catalogue/ingest`, `POST /facts/{id}/recall`) and admin `/generate` or `/audit/candidates` calls via `X-Admin-Key`.
 - `REVIEWER_API_KEY`: Separate reviewer access key accepted on `POST /generate` and `GET /audit/candidates` (via `X-Reviewer-Key`, capped at `3/hour` and `10/day` for uncached topic generations).
 
-### 3. Run Offline Tests (84 Tests, No API Keys or Internet Required)
+### 3. Run Offline Tests (85 Tests, No API Keys or Internet Required)
 ```bash
 python -m pytest -v
 ```
@@ -156,7 +156,7 @@ python -m scripts.run_evaluation
 | **Fail-closed Turso batches** | Chained `/v2/pipeline` steps abort on error and execute `ROLLBACK` if `COMMIT` does not succeed, with one retry on transient `502/503/504`. | `src/db.py`, `tests/test_hardening.py` |
 | **Singleflight & clean `503` refund** | Concurrent `/generate` calls for the same topic coalesce into 1 run; upstream Wikipedia/Groq failures return `503` + `Retry-After` and refund the reviewer's quota slot. | `src/api.py`, `tests/test_hardening.py` |
 | **Request tracing & headers** | Every response has `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. | `src/api.py` |
-| **CI** | GitHub Actions runs all `84` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
+| **CI** | GitHub Actions runs all `85` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
 | **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Not verified: Docker daemon was not running on the author's machine, so the image has not been built or run.** Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
 
 ---
@@ -185,6 +185,7 @@ python -m scripts.run_evaluation
 See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) for full details:
 
 **Worst first, so it is not buried:**
+- **There is no topic-level safety gate, and this is the gap I consider most serious.** Safety is judged on generated fact text only; nothing inspects the requested topic before Wikipedia is retrieved. Ten plausible Wikipedia-derived sentences for topics children do type (`Holocaust`, `Hiroshima`, `guillotine`, `Jack the Ripper`, `slavery`...) were run through the deterministic checks: **it stopped `0 / 10`**. The safety lexicon covers sexual content, drugs and self-harm, and contains no term for killing, genocide or execution. The ten sample topics are all benign, so nothing in this evaluation measures the case that matters most. Plan in [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.0b.
 - **The verifier shows no measurable content selectivity.** By this project's own judge, kept facts
   pass all six content checks `24 / 69 = 34.8%`; candidates the pipeline **rejected** pass
   `12 / 36 = 33.3%`. A `+1.4` point gap - on this evidence the stage cannot be shown to separate

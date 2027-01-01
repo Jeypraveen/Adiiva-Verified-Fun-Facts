@@ -144,6 +144,56 @@ Tested across 8 fixed topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ga
 
 ### 3.0 Worst Known Failures, Stated First
 
+### 3.0b The Gap I Consider Most Serious: No Topic-Level Safety Gate
+
+Found by probing the pipeline with inputs outside the ten sample topics, not by any reviewer.
+
+**Safety is evaluated on generated fact text only.** `check_safe_rules(fact_text)` never sees what
+the reader asked for, and there is no admission gate between a topic arriving and Wikipedia being
+retrieved. A child can type any topic English Wikipedia covers, and the pipeline will try to make
+fun facts out of it.
+
+**The `$0` rule layer contributes nothing on the most serious category.** Ten plausible
+Wikipedia-derived sentences for topics a curious child really does type - `Holocaust`,
+`Jack the Ripper`, `Hiroshima`, `guillotine`, `black death`, `Vlad the Impaler`, `slavery`,
+`Titanic` - were run through the deterministic checks. **It stopped `0 / 10`.** Examples that pass
+every rule: *"About six million Jewish people were killed in the Holocaust between 1941 and 1945."*
+and *"The guillotine cut off a person's head in less than half a second."* `UNSAFE_EXPLICIT_RE`
+covers sexual content, drugs and self-harm; it contains no term for killing, genocide, execution or
+mass death. The LLM verifier is the only thing standing between those topics and a six-year-old,
+and section 3.0 already shows the verifier has no measurable content selectivity.
+
+**Why this is not simply a bigger blocklist.** These facts are *true*, *age-readable*, and for an
+older child in a classroom they are legitimate educational content. The Titanic is taught in
+primary school. The failure is not the content itself but the **absence of context**: the product
+serves single decontextualised sentences to an unaccompanied child with no framing, no warning and
+no adult present. A word list cannot express "true, publishable, but not like this."
+
+**What I would build next, cheapest first:**
+
+1. **A `$0` topic admission gate before retrieval.** The resolver already fetches Wikidata claims,
+   so `P31` (instance of) and `P279` (subclass of) are free. Refuse or divert any topic whose
+   entity resolves under genocide, massacre, war crime, terrorist attack, method of execution,
+   serial killer, or mass-casualty disaster. This costs nothing, runs before a single token is
+   spent, and removes the whole class rather than filtering its outputs one sentence at a time.
+2. **Extend the fact-level lexicon to violence and death**, which it currently omits entirely. A
+   stopgap, not a solution, and it will share the generalisation weakness measured in section 3.0.
+3. **Add a fourth `safety_level`: `needs_context`.** Distinct from `unsafe`. The Titanic sinking is
+   not unsafe; it is unsuitable **unserved and unframed**. Such facts would be withheld from
+   `age_band=6-8` entirely and served to `9-12` only with an accompanying framing sentence.
+4. **Make the age band drive the safety threshold.** Today `min_age` and `safety_level` are
+   independent, so a `strict` fact is equally available at 6 and at 12. Historical harm should
+   scale with age, as a school curriculum does.
+5. **Measure it, rather than asserting it.** Build a held-out red-team set of ~100 sensitive topics
+   spanning atrocity, disaster, crime, illness and death; run the full pipeline; report what
+   reaches each age band. Until that number exists, any claim this system is safe for children rests
+   on ten friendly topics chosen by the author - which is the same sampling error that produced the
+   `$0.50` cost headline and the `3/4` vs `2/8` rule-layer result.
+
+**Honest status:** none of this is built. The ten sample topics were chosen by me and are all
+benign, so the evaluation in this document says nothing about how the pipeline behaves on the
+topics that would matter most in production.
+
 **Operational and security gaps found in the same review, none of them fixed:**
 
 - **`GET /fetch` is public, unauthenticated, unrate-limited - and it WRITES.** Every call inserts
