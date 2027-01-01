@@ -107,12 +107,12 @@ def main() -> int:
                 f"reason={body.get('reason')!r} already_recalled={body.get('already_recalled')}"
             )
 
-        demo_audit = client.get(f"{base}/facts/{DEMO_RESERVED_FACT_ID}/audit")
-        demo_audit.raise_for_status()
-        print(
-            f"Demo-reserved cow fact {DEMO_RESERVED_FACT_ID} status: "
-            f"{demo_audit.json().get('status')}"
-        )
+        if DEMO_RESERVED_FACT_ID:
+            demo_audit = client.get(f"{base}/facts/{DEMO_RESERVED_FACT_ID}/audit")
+            demo_audit.raise_for_status()
+            print(f"Demo-reserved fact {DEMO_RESERVED_FACT_ID} status: {demo_audit.json().get('status')}")
+        else:
+            print("No fact reserved for the demo: every judge-flagged fact above was recalled.")
         health = client.get(f"{base}/healthz")
         health.raise_for_status()
         print("Live /healthz:", health.json())
