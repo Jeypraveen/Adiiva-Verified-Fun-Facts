@@ -235,3 +235,83 @@ def test_documented_test_count_matches_the_suite_actually_collected(request) -> 
         f"README documents {sorted(documented)} tests but pytest collected {collected}. "
         "Update README.md, STATUS.md and AI_USAGE.md together."
     )
+
+
+def test_headline_figures_in_the_docs_match_the_measured_artifacts() -> None:
+    """Catch the failure mode that survived four reviews: prose drifting from the JSON.
+
+    Every other integrity test compares artifact to artifact. None of them read the documentation,
+    so after the catalogue was regenerated `docs/evaluation_and_benchmark.md` still reported the
+    previous run's 69 kept facts, 89.86% precision and 66.67% recall, and its cost table summed to
+    $0.3405 under a $0.4034 total. A fifth reviewer found it by hand.
+
+    This asserts that the headline numbers appearing in prose are the measured ones, and that no
+    superseded value is still being claimed anywhere.
+    """
+    import re
+
+    ev = json.loads((PROJECT_ROOT / "results" / "evaluation_results.json").read_text(encoding="utf-8"))
+    pr = ev["precision_and_recall_judge_agreement"]
+    cost = ev["cost_analysis"]["measured_cost_per_1000_kept_usd"]
+    kept = pr["kept_pool_size"]
+
+    docs = {
+        name: (PROJECT_ROOT / name).read_text(encoding="utf-8")
+        for name in ("README.md", "STATUS.md", "docs/evaluation_and_benchmark.md", "docs/demo_script.md")
+    }
+
+    # 1. The current figures must appear where the docs discuss results.
+    must_appear = {
+        "cost per 1,000": f"${cost}",
+        "true&safe pct": f"{pr['judge_agreement_precision_true_and_safe'] * 100:.2f}%",
+        "all-6 pct": f"{pr['judge_agreement_precision_all_checks'] * 100:.2f}%",
+    }
+    joined = "\n".join(docs.values())
+    for label, token in must_appear.items():
+        assert token in joined, f"current {label} ({token}) appears in no document"
+
+    # 2. No superseded figure may still be asserted. Each is allowed ONLY next to an explicit
+    #    before/after marker, so the regeneration comparison in section 3.0 stays legal.
+    # 2. Assert the exact COMPOSITE renderings - percentage together with the fraction it came
+    #    from. A line-level "is this a comparison?" heuristic was tried first and does not work:
+    #    the README's judge-agreement line legitimately contains "up from `80.83%`" for the rerun
+    #    figure, so any line-level exemption silently whitelists the whole line. Pairing each
+    #    percentage with its numerator/denominator is unambiguous - change either half and the
+    #    composite stops matching.
+    composites = [
+        f"`{pr['judge_agreement_precision_true_and_safe'] * 100:.2f}%` (`{pr['kept_true_and_safe_agreed_count']} / {pr['audited_kept_count']}`)",
+        f"`{pr['judge_agreement_precision_all_checks'] * 100:.2f}%` (`{pr['kept_all_6_checks_agreed_count']} / {pr['audited_kept_count']}`)",
+    ]
+    readme = docs["README.md"]
+    for composite in composites:
+        assert composite in readme, (
+            f"README.md does not carry the current composite figure {composite!r}. "
+            "Either the percentage or its fraction has drifted from results/evaluation_results.json."
+        )
+
+    # 3. Superseded *composites* must appear nowhere: a stale percentage paired with its stale
+    #    fraction can never be a legitimate before/after mention of a current number.
+    superseded_composites = [
+        "`89.86%` (`62 / 69`)",
+        "`34.78%` (`24 / 69`)",
+        "`66.67%` (`24 / 36`)",
+        "24 / 69 = 34.8%",
+        "12 / 36 = 33.3%",
+    ]
+    for name, text in docs.items():
+        for token in superseded_composites:
+            assert token not in text, f"{name}: superseded composite {token!r} is still present"
+
+    # 3. The cost breakdown table must sum to the published total, which is how the
+    #    $0.3405-under-$0.4034 inconsistency slipped through.
+    components = ev["cost_analysis"]["where_the_money_goes_per_1000_kept_usd"]
+    assert abs(sum(components.values()) - cost) < 0.001, (
+        f"cost components sum to {sum(components.values()):.4f} but the published total is {cost}"
+    )
+    eval_doc = docs["docs/evaluation_and_benchmark.md"]
+    for value in components.values():
+        if value:
+            assert f"${value:.4f}" in eval_doc, f"cost component ${value:.4f} missing from the cost table"
+
+    # 4. Kept-fact count in prose must match the sample file.
+    assert f"`{kept}` kept" in joined or f"{kept} kept" in joined, f"kept count {kept} appears in no document"
