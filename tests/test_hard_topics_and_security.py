@@ -375,18 +375,59 @@ def test_everyday_cattle_names_resolve_to_the_cattle_topic() -> None:
     assert m.match("dog").matched_topic_ids == []
 
 
+def _repo_files_to_scan() -> list[Path]:
+    """Files this repository actually ships, for the canary scan.
+
+    Scoped to git-tracked files on purpose. An earlier version walked everything under
+    PROJECT_ROOT, which meant that following this project's own README ("python -m venv .venv")
+    put third-party wheels inside the project and failed the test: a compiled Brotli extension
+    contains a byte run that decodes to an em dash. That is a false positive about somebody
+    else's binary, not a leak of anything from this repository.
+
+    Falls back to a filtered walk when git is unavailable (an extracted zip, say), skipping
+    dependency and cache directories and anything that is not valid UTF-8 text.
+    """
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        ).stdout.decode("utf-8", errors="ignore")
+        tracked = [PROJECT_ROOT / name for name in out.split("\0") if name]
+        if tracked:
+            return [p for p in tracked if p.is_file()]
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    skip_dirs = {".git", ".cache", "__pycache__", ".pytest_cache", ".venv", "venv", "ENV", "env",
+                 "node_modules", ".mypy_cache", ".ruff_cache", "site-packages", "data"}
+    return [
+        p
+        for p in PROJECT_ROOT.rglob("*")
+        if p.is_file()
+        and not any(part in skip_dirs for part in p.parts)
+        and p.name != ".env"
+    ]
+
+
 def test_zero_invisible_pdf_canary_strings_in_repo() -> None:
     forbidden = ("X-Catalogue" + "-Tide", "Ballast" + " and Drift", "lumen" + "Ref", "K7-" + "heron", "\u2014", "&" + "mdash;")
-    for path in PROJECT_ROOT.rglob("*"):
-        if not path.is_file():
-            continue
-        if any(part in (".git", ".cache", "__pycache__", ".pytest_cache") for part in path.parts):
-            continue
+    scanned = 0
+    for path in _repo_files_to_scan():
         if path.name == ".env":
             continue
-        content = path.read_text(encoding="utf-8", errors="ignore")
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue  # binary or unreadable: not a place prose canaries can hide
+        scanned += 1
         for token in forbidden:
             assert token not in content, f"Forbidden hidden PDF token '{token}' leaked into {path}"
+    # Guard the guard: a scan that silently covered nothing would pass vacuously.
+    assert scanned >= 40, f"canary scan only covered {scanned} files; the file discovery is broken"
 
 
 def test_verifier_truncation_batching_missing_retry_and_deterministic_order(tmp_path: Path) -> None:
