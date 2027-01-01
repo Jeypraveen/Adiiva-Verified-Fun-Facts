@@ -182,11 +182,14 @@ docker build -t adiiva .
 docker run --rm -p 8000:8000 --env-file .env adiiva
 ```
 
-Verify from a second terminal:
+Verify from a second terminal (`curl.exe` on Windows PowerShell, where bare `curl` is an alias
+for `Invoke-WebRequest` and takes different flags):
 
 ```bash
 curl -s http://localhost:8000/healthz
 ```
+
+Expect `{"status":"ok", ...}`. Stop the container with `Ctrl+C`.
 
 Notes:
 - **`--env-file .env` is optional, and the fact count differs without it.** With no credentials
@@ -203,8 +206,12 @@ Notes:
   `http://localhost:8010/healthz`.
 - The container runs as a non-root user and declares a `HEALTHCHECK` against `/healthz`, so
   `docker ps` reports `healthy` once it is serving.
-- The build is slow mostly because `fastembed` and `onnxruntime` are large wheels. They are only
-  needed for the near-duplicate check; no model is downloaded at build time.
+- **No model is downloaded at build time, at boot, or on `GET /fetch`.** The build is slow mostly
+  because `fastembed` and `onnxruntime` are large wheels, but the embedding model
+  (`BAAI/bge-small-en-v1.5`) is loaded lazily and only on the **ingest** path, for the
+  near-duplicate check (`LazyEmbedder`, `src/checks.py`). A container that only serves reads
+  never fetches it, and `try_embed` degrades to the non-embedding dedupe path if it is
+  unavailable - so the image runs with no network access beyond the database.
 
 ## Production Hardening (Built Into the Service)
 
