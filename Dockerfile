@@ -2,8 +2,11 @@
 # Render deploys from render.yaml (native Python runtime); this Dockerfile lets reviewers run
 # the same app locally with one command and keeps the image free of secrets.
 #
-#   docker build -t fun-facts .
-#   docker run --rm -p 8000:8000 --env-file .env fun-facts      (or -e VAR=... for each secret)
+#   docker build -t adiiva .
+#   docker run --rm -p 8000:8000 --env-file .env adiiva      (or -e VAR=... for each secret)
+#
+# --env-file is optional: with no TURSO_* the app falls back to local SQLite seeded from samples/.
+# See "Run in Docker" in README.md.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
