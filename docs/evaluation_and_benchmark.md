@@ -142,6 +142,44 @@ Tested across 8 fixed topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ga
 
 ## 3. Deliverable #8 - What Does Not Work Yet & Next Steps
 
+### 3.0 Worst Known Failures, Stated First
+
+An independent review found these. They are listed before the rest because burying them would be
+the dishonest choice, and because each is a failure of a check the assignment names explicitly.
+
+1. **The verifier shows no measurable selectivity on content quality.** By this project's own
+   external judge, kept facts pass all six content checks `24 / 69 = 34.8%` of the time, while
+   candidates the pipeline **rejected** pass `12 / 36 = 33.3%`. A `+1.4` point gap. On this
+   evidence the verification stage cannot be shown to separate good facts from bad ones on
+   content; it does better on `true`/`safe` (`89.86%`). The sample is small and `fun` drives most
+   disagreement, but the honest reading is that the `fun` and `fits_the_age` judgements are close
+   to noise. Source: [../results/evaluation_results.json](../results/evaluation_results.json).
+
+2. **A kept fact is simply false, and the `true` check passed it.**
+   `samples/ten_topics.jsonl` line 7: *"The first recorded octopus name, Octopoda, was given in
+   1818 by William Leach."* Its own cited quote says Octopoda was first given as the **order name**
+   in 1818 - and line 2 of the same kept set says the word octopus comes from Ancient Greek, which
+   is far older. The two kept facts contradict each other. The judge flagged line 7 only on `fun`.
+
+3. **The assignment's own `Neutral` fail example survived as a kept fact.** Line 69, *"Ganesha is
+   known as the Lord of Obstacles, removing both material and spiritual barriers"*, states a
+   religious belief as fact with no attribution. `check_neutral_rules` requires the verb before
+   "obstacles", so word order defeats it; the LLM verifier missed it too. Recalled on the live
+   service after the external judge flagged it, but still recorded as `kept` with
+   `neutral: passed=true` in the Part 1 deliverable.
+
+4. **The `New` check missed an obvious duplicate.** Lines 70 and 72 both say Ganesha has an
+   elephant head; both carry `new: passed=true`. Deduplication is per topic and, in lexical mode,
+   did not catch a near-restatement.
+
+5. **Reproductive anatomy was served to the youngest band.** Line 8 (`gonad`, `testis`, `ovary`)
+   was labelled `min_age 7`, `safety_level strict`. Recalled live after the judge flagged it.
+
+6. **An unknown topic is recorded, not queued for anything.** Unknown topics are counted
+   in `topic_miss_queue` and nothing consumes the table - a search of `src/` and `scripts/` finds
+   only the insert and a count. The response field was renamed `queued_for_generation` -> `miss_recorded` so the API stops implying generation will follow; a consumer with a budget, moderation and rate limits is still unbuilt.
+
+
 1. **Permissive `fun_score = 3` Floor & Full-Article Village Padding (`34.78%` All-6 Agreement)**:
    - *Failure*: `gpt-oss-120b` and `gpt-oss-20b` scored routine definitions, dates, and `7/7` *Llanfair Kilgeddin* road/church/house facts at `fun_score >= 3` (`35.14%` judge `fun` pass rate at `fun_score=3` vs `62.50%` at `fun_score=4`).
    - *Next step*: Raise the keep threshold to `fun_score >= 4` with negative few-shot examples for routine dates, definitions, and local geography.

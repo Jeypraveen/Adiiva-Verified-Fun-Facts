@@ -1227,7 +1227,7 @@ def test_strict_panel_repro_regressions(tmp_path: Path) -> None:
     try:
         with TestClient(app) as client:
             r_moo = client.get("/fetch", params={"topic": "moo", "reader_id": "m0"}).json()
-            assert r_moo["hit"] is False and r_moo["queued_for_generation"] is True
+            assert r_moo["hit"] is False and r_moo["miss_recorded"] is True
             assert client.get("/healthz").json()["queued_misses"] >= 1
 
             r_messi_q = client.get("/fetch", params={"topic": "Messi facts", "reader_id": "m1"}).json()

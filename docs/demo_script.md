@@ -58,7 +58,7 @@
      ```powershell
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=dog&reader_id=demo_kid_2"
      ```
-     - Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`queued_for_generation: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
+     - Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`miss_recorded: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
   4. **Public Fact Audit & Live Admin Recall (`cow` Fact Ending `"so they're very active..."`)**:
      - Audit `fact_64908934fe01c8a6` (*"Cattle sleep only about four hours a day, so they're very active during the rest of the time."*), recall it live with reason `"unsupported clause"` using `$env:ADMIN_API_KEY` (never echoed; do not pass `-v`), then fetch `cow` with a new reader ID (`demo_kid_after_recall`) to prove it is gone:
      ```powershell
