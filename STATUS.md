@@ -16,8 +16,8 @@
 - **Testing & Load Testing**: `pytest` (`90` tests) and `Locust` (`2.49`).
 - **External Evidence APIs**: **Wikidata MediaWiki API** (`wbsearchentities`, `wbgetentities`) and **English Wikipedia MediaWiki API** (`extracts`, `opensearch`, full plain-text multi-section sampling).
 - **LLM Providers & Models**:
-  - **Groq (`api.groq.com`)**: `openai/gpt-oss-20b` (generator + solo benchmark), `openai/gpt-oss-120b` (chunked `<= 7` verifier), `qwen/qwen3.8-27b` (benchmark).
-  - **Google AI Studio (`generativelanguage.googleapis.com`)**: `gemini-3.5-flash-lite` (benchmark), `gemini-3.8-flash` (isolated external judge only).
+  → **Groq (`api.groq.com`)**: `openai/gpt-oss-20b` (generator + solo benchmark), `openai/gpt-oss-120b` (chunked `<= 7` verifier), `qwen/qwen3.8-27b` (benchmark).
+  → **Google AI Studio (`generativelanguage.googleapis.com`)**: `gemini-3.5-flash-lite` (benchmark), `gemini-3.8-flash` (isolated external judge only).
 - **AI Coding Assistant**: **Google Antigravity** (see [AI_USAGE.md](AI_USAGE.md)).
 
 ---
@@ -26,20 +26,20 @@
 
 1. **Offline Test Suite**: `python -m pytest -q` -> **`90 passed`**.
 2. **10-Topic Sample Output ([samples/ten_topics.jsonl](samples/ten_topics.jsonl), [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json))**:
-   - `117` JSONL lines (`63` kept, `54` rejected across 9 emitting topics + `0` candidates / `1,048` tokens / `$0.00019` on thin stub *Pterostichus ebeninus*).
-   - `76,458` total tokens (`60,752` prompt, `15,706` completion, `9,251` reasoning), `$0.025412` total -> **`$0.4034` per 1,000 kept facts** (`<= $0.50`).
+   → `117` JSONL lines (`63` kept, `54` rejected across 9 emitting topics + `0` candidates / `1,048` tokens / `$0.00019` on thin stub *Pterostichus ebeninus*).
+   → `76,458` total tokens (`60,752` prompt, `15,706` completion, `9,251` reasoning), `$0.025412` total -> **`$0.4034` per 1,000 kept facts** (`<= $0.50`).
 3. **External Judge Evaluation ([results/evaluation_results.json](results/evaluation_results.json))**:
-   - Kept facts (`63 / 63` audited, judge status `complete`; `5` of these are recalled on the live service after the audit, so the deployed catalogue serves `58`): **`92.06%` (`58 / 63`)** True & Safe and **`42.86%` (`27 / 63`)** All-6 agreement.
-   - Non-duplicate content rejections (`50 / 50` audited): **`64.29%` Recall** (`TP / (TP + FN) = 27 / (27 + 15)`).
-   - Live uncached `Run A` vs `Run B` comparability: **`100%` semantic overlap** (requirement: a rerun gives a comparable result), `0` `verifier_incomplete` rejections.
+   → Kept facts (`63 / 63` audited, judge status `complete`; `5` of these are recalled on the live service after the audit, so the deployed catalogue serves `58`): **`92.06%` (`58 / 63`)** True & Safe and **`42.86%` (`27 / 63`)** All-6 agreement.
+   → Non-duplicate content rejections (`50 / 50` audited): **`64.29%` Recall** (`TP / (TP + FN) = 27 / (27 + 15)`).
+   → Live uncached `Run A` vs `Run B` comparability: **`100%` semantic overlap** (requirement: a rerun gives a comparable result), `0` `verifier_incomplete` rejections.
 4. **4-Config Benchmark ([results/benchmark_results.json](results/benchmark_results.json), 8 topics)**:
-   - `groq_hybrid_20b_120b`: `63/97` kept (`7/7` on *Llanfair Kilgeddin*), **`$0.3109/1K`**, `1,009.2 ms`/call; True+Safe **`93.22%` (`55/59`, `4` unjudged)**, All-6 **`42.37%` (`25/59`)**.
-   - `groq_20b_only`: `69/97` kept (`7/7` on *Llanfair Kilgeddin*), **`$0.1756/1K`**, `948.8 ms`/call; True+Safe **`94.20%` (`65/69`)**, All-6 **`43.48%` (`30/69`)** (matched or beat the hybrid at lower cost).
-   - `qwen3_8_27b_only`: `51/97` kept (`1/8` on *Llanfair Kilgeddin*), **`$1.6159/1K`** (`> $0.50`), `1,163.5 ms`/call; True+Safe **`96.08%` (`49/51`)**, All-6 **`56.86%` (`29/51`)**.
-   - `gemini_3_5_flash_lite_only`: `35/51` kept (`1/2` on *Llanfair Kilgeddin*), **`$0.6957/1K`** (`> $0.50`), `1,105.6 ms`/call; True+Safe **`88.57%` (`31/35`)**, All-6 **`40.00%` (`14/35`)**.
+   → `groq_hybrid_20b_120b`: `63/97` kept (`7/7` on *Llanfair Kilgeddin*), **`$0.3109/1K`**, `1,009.2 ms`/call; True+Safe **`93.22%` (`55/59`, `4` unjudged)**, All-6 **`42.37%` (`25/59`)**.
+   → `groq_20b_only`: `69/97` kept (`7/7` on *Llanfair Kilgeddin*), **`$0.1756/1K`**, `948.8 ms`/call; True+Safe **`94.20%` (`65/69`)**, All-6 **`43.48%` (`30/69`)** (matched or beat the hybrid at lower cost).
+   → `qwen3_8_27b_only`: `51/97` kept (`1/8` on *Llanfair Kilgeddin*), **`$1.6159/1K`** (`> $0.50`), `1,163.5 ms`/call; True+Safe **`96.08%` (`49/51`)**, All-6 **`56.86%` (`29/51`)**.
+   → `gemini_3_5_flash_lite_only`: `35/51` kept (`1/2` on *Llanfair Kilgeddin*), **`$0.6957/1K`** (`> $0.50`), `1,105.6 ms`/call; True+Safe **`88.57%` (`31/35`)**, All-6 **`40.00%` (`14/35`)**.
 5. **Load Test & Live Latency ([results/load_test_results.json](results/load_test_results.json))**:
-   - Local `65s` / `25,069`-fact tests: server **`p50 = 0.160 ms`, `p95 = 1.857 ms`, `p99 = 34.941 ms`** (`< 50 ms`) was measured in the `2,500`-request async probe at **`381.1 RPS`**; the same probe's client-side `p99` was **`585.144 ms`** (`p50 = 86.647 ms`). The `50`-user Locust run at **`1,411.7 RPS`** (`91,869` requests, `0` failures) measured **only client latency (`client p99 = 95.0 ms`)**. **`2,000 RPS` was not reached**.
-   - Live Render + Turso `30`-request probe (`https://adiiva-verified-fun-facts.onrender.com`): server **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`** (`< 50 ms`; WAN client RTT `p50 = 323.687 ms`).
+   → Local `65s` / `25,069`-fact tests: server **`p50 = 0.160 ms`, `p95 = 1.857 ms`, `p99 = 34.941 ms`** (`< 50 ms`) was measured in the `2,500`-request async probe at **`381.1 RPS`**; the same probe's client-side `p99` was **`585.144 ms`** (`p50 = 86.647 ms`). The `50`-user Locust run at **`1,411.7 RPS`** (`91,869` requests, `0` failures) measured **only client latency (`client p99 = 95.0 ms`)**. **`2,000 RPS` was not reached**.
+   → Live Render + Turso `30`-request probe (`https://adiiva-verified-fun-facts.onrender.com`): server **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`** (`< 50 ms`; WAN client RTT `p50 = 323.687 ms`).
 6. **Design Note ([docs/design_note.md](docs/design_note.md))**: Rendered at `2.54 cm` margins and `11 pt` font -> **`<= 4` pages** on both US Letter and A4, with unbuilt 50M-scale components explicitly labelled `proposed, not built` and monthly LLM cost computed at `$0.3109 / 1,000` (`$1,541/mo` sync, `$1,074/mo` with Groq Batch).
 
 ---

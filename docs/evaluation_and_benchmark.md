@@ -77,8 +77,8 @@ Tested via two fresh live uncached passes (`Run A` vs `Run B`) on `Godzilla`, `o
 Measured separately on a `>60s` large local catalogue and on the live deployed Render + Turso service ([../results/load_test_results.json](../results/load_test_results.json)):
 
 1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL (`2,000 RPS` was **not** reached on the single-worker prototype):
-   - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; this run measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**, not server handler latency (`2,000 RPS` was not reached).
-   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server `p99 = 34.941 ms` was measured in this `2,500`-request probe at **`381.1 RPS`**. The same probe measured **client-side** HTTP round-trip `p50 = 86.647 ms`, `p95 = 379.907 ms`, **`p99 = 585.144 ms`** (load generator on the same machine, so this includes queueing outside the handler timer):
+   → **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; this run measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**, not server handler latency (`2,000 RPS` was not reached).
+   → **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server `p99 = 34.941 ms` was measured in this `2,500`-request probe at **`381.1 RPS`**. The same probe measured **client-side** HTTP round-trip `p50 = 86.647 ms`, `p95 = 379.907 ms`, **`p99 = 585.144 ms`** (load generator on the same machine, so this includes queueing outside the handler timer):
 
 | Local `25,069`-Fact Query Category | Requests | Server `p50` | Server `p95` | Server `p99` | `< 50 ms` Target |
 | :--- | ---: | ---: | ---: | ---: | :---: |
@@ -89,8 +89,8 @@ Measured separately on a `>60s` large local catalogue and on the live deployed R
 | Unknown-Topic Queued Misses (`topic_miss_queue` write) | `250` | 0.081 ms | 1.857 ms | 29.341 ms | PASS |
 
 2. **Live Deployed URL Light Probe (`https://adiiva-verified-fun-facts.onrender.com`, Render Free Virginia + Turso Cloud SQLite over HTTP/2, `30` warm requests, `0` errors)**:
-   - **Server-measured handler latency** (including remote Turso atomic `reader_seen` claim): **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (`< 50 ms` target met; with only `30` requests the p99 is simply the maximum).
-   - **Client HTTPS round-trip (WAN transit to US-East)**: `p50 = 323.687 ms`, `p95 = 448.860 ms`, `p99 = 844.930 ms`.
+   → **Server-measured handler latency** (including remote Turso atomic `reader_seen` claim): **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (`< 50 ms` target met; with only `30` requests the p99 is simply the maximum).
+   → **Client HTTPS round-trip (WAN transit to US-East)**: `p50 = 323.687 ms`, `p95 = 448.860 ms`, `p99 = 844.930 ms`.
 
 ---
 
@@ -208,20 +208,20 @@ entirely on the removed defects listed above, not on any agreement percentage.
 0. **Four kept facts are wrong or unsupported, found by a fifth review AFTER regeneration. All
    passed `7/7` checks.** They are listed here rather than hand-edited out, because the brief
    forbids manual checking or labelling of facts - the pipeline has to catch them, and it did not:
-   - **L48** *"The metal element mercury was first found in Egyptian tombs around 1500 BC."* The
+   → **L48** *"The metal element mercury was first found in Egyptian tombs around 1500 BC."* The
      evidence says only that mercury *was found* in tombs dating from 1500 BC, and the same quote
      notes cinnabar was in use since the Neolithic. **"first" is unsupported and probably false.**
-   - **L15** *"Volcanoes on the Moon look like dark plains called maria..."* Maria are lava plains,
+   → **L15** *"Volcanoes on the Moon look like dark plains called maria..."* Maria are lava plains,
      not volcanoes. The cited quote begins mid-sentence at "However", cutting off the context that
      the Moon has no large volcanoes. **The claim conflates volcanic features with volcanoes.**
-   - **L29** *"The Moon is about 40% farther from Earth in five billion years."* The evidence says
+   → **L29** *"The Moon is about 40% farther from Earth in five billion years."* The evidence says
      the Moon **will orbit** 40% further away. The present tense makes the sentence nonsense, and
      the judge flagged it on `clear_on_its_own` - a check the recall script does not act on.
-   - **L56** *"Godzilla's size changes in each film..."* The evidence says "other incarnations",
+   → **L56** *"Godzilla's size changes in each film..."* The evidence says "other incarnations",
      not every film.
-   - **L55 and L58** both describe the first Godzilla suit from the same snippet; the `New` check
+   → **L55 and L58** both describe the first Godzilla suit from the same snippet; the `New` check
      passed both.
-   - **Five of these are recalled on the live service** by
+   → **Five of these are recalled on the live service** by
      [../scripts/recall_external_review_flagged.py](../scripts/recall_external_review_flagged.py)
      (L48, L15, L29, L56 and one of the L55/L58 pair), each with a reason beginning
      `"external review:"` so the audit trail records that a human reviewer found them and **not**
@@ -230,9 +230,9 @@ entirely on the removed defects listed above, not on any agreement percentage.
      be the hand-labelling the brief forbids. The recall path is the catalogue's documented answer
      to "a fact turns out to be wrong"; leaving a demonstrably false sentence in front of a
      six-year-old to preserve a tidier story about process would be the wrong trade.
-   - **L70 and L74 are NOT recalled**: they are garbled rather than false, and recall is for
+   → **L70 and L74 are NOT recalled**: they are garbled rather than false, and recall is for
      wrongness. They stay disclosed and served.
-   - **L70** *"Ganesha's four arms are common in his statues."* and **L74** *"Ganesha is
+   → **L70** *"Ganesha's four arms are common in his statues."* and **L74** *"Ganesha is
      worshipped by traders and merchants in early inscriptions."* are grammatically garbled:
      the evidence says *this statue* has four arms, and that Ganesha is *invoked in* early
      inscriptions, not worshipped "in" them. `clear_on_its_own` passed both.
@@ -365,26 +365,26 @@ the dishonest choice, and because each is a failure of a check the assignment na
 
 
 1. **Permissive `fun_score = 3` Floor & Full-Article Village Padding (`42.86%` All-6 Agreement)**:
-   - *Failure*: `gpt-oss-120b` and `gpt-oss-20b` scored routine definitions, dates, and `7/7` *Llanfair Kilgeddin* road/church/house facts at `fun_score >= 3` (`35.14%` judge `fun` pass rate at `fun_score=3` vs `62.50%` at `fun_score=4`).
-   - *Next step*: Raise the keep threshold to `fun_score >= 4` with negative few-shot examples for routine dates, definitions, and local geography.
+   → *Failure*: `gpt-oss-120b` and `gpt-oss-20b` scored routine definitions, dates, and `7/7` *Llanfair Kilgeddin* road/church/house facts at `fun_score >= 3` (`35.14%` judge `fun` pass rate at `fun_score=3` vs `62.50%` at `fun_score=4`).
+   → *Next step*: Raise the keep threshold to `fun_score >= 4` with negative few-shot examples for routine dates, definitions, and local geography.
 2. **Clinical Reproductive Anatomy & Subtle Scope/Attribution Slips (`5 / 63` True/Safe Disagreements)**:
-   - *Failure*: Biological terms (`gonad`, `testis`, `ovary` on `octopus`) bypassed `UNSAFE_EXPLICIT_RE`; generator dropped `"often cited as"` (`octopus`) or `"was found"` (`Mercury`), added `"so they're very active"` (`cow`), conflated *Ganapati* with *Ganesha*, and passed `"Lord of Obstacles, removing..."` without explicit `"believed"` attribution.
-   - *Next step*: Add clinical reproductive anatomy nouns to the age-6-to-12 safety blocklist, require believer attribution even when a religious title precedes `"removing"`, and add clause-aligned entailment checks.
+   → *Failure*: Biological terms (`gonad`, `testis`, `ovary` on `octopus`) bypassed `UNSAFE_EXPLICIT_RE`; generator dropped `"often cited as"` (`octopus`) or `"was found"` (`Mercury`), added `"so they're very active"` (`cow`), conflated *Ganapati* with *Ganesha*, and passed `"Lord of Obstacles, removing..."` without explicit `"believed"` attribution.
+   → *Next step*: Add clinical reproductive anatomy nouns to the age-6-to-12 safety blocklist, require believer attribution even when a religious title precedes `"removing"`, and add clause-aligned entailment checks.
 3. **Scaled-Number & Fiction-Keyword False Rejections (`64.29%` Content Recall)**:
-   - *Failure*: `extract_normalized_numbers` failed `"46 to 70 million km"` against `"46,000,000 to 70,000,000 km"` (`'46'` vs `'46000000'`), and valid *Godzilla* history facts lacking the literal token `"film"`/`"movie"` (`"1956 American version"`, `"King Ghidorah"`) failed `FICTION_FRAMING_RE`.
-   - *Next step*: Multiply numbers followed by `"million"`/`"billion"` during normalization and broaden `FICTION_FRAMING_RE` to release-version and character-history terms.
+   → *Failure*: `extract_normalized_numbers` failed `"46 to 70 million km"` against `"46,000,000 to 70,000,000 km"` (`'46'` vs `'46000000'`), and valid *Godzilla* history facts lacking the literal token `"film"`/`"movie"` (`"1956 American version"`, `"King Ghidorah"`) failed `FICTION_FRAMING_RE`.
+   → *Next step*: Multiply numbers followed by `"million"`/`"billion"` during normalization and broaden `FICTION_FRAMING_RE` to release-version and character-history terms.
 4. **Low `age=6` Coverage (`9 / 63` Kept Facts)**:
-   - *Failure*: Only `9` of `63` kept facts carry `min_age <= 6`, and just `3 of 9` topics serve a six-year-old anything, so `GET /fetch?age=6` returns nothing for most topics.
-   - *Next step*: Calibrate single-sentence Flesch-Kincaid clamping so short 10-to-14-word sentences on 3-syllable topic names (`octopus`, `volcano`) can retain `min_age = 6`.
+   → *Failure*: Only `9` of `63` kept facts carry `min_age <= 6`, and just `3 of 9` topics serve a six-year-old anything, so `GET /fetch?age=6` returns nothing for most topics.
+   → *Next step*: Calibrate single-sentence Flesch-Kincaid clamping so short 10-to-14-word sentences on 3-syllable topic names (`octopus`, `volcano`) can retain `min_age = 6`.
 5. **Rerun reproducibility is now `100%` between two fresh uncached passes**, but that compares Run A with Run B only: neither matches the shipped sample exactly (`90.48%` overlap against it, and both runs kept 4 octopus facts where the shipped file holds 7).
-   - *Failure*: Even at `temperature=0.0`, MoE routing variance shifted candidate phrasing across the `neutral` regex boundary on `Godzilla` (`8` vs `6` kept).
-   - *Next step*: Canonicalize fiction framing in the generator schema (`work_or_film_context` field) before sentence rendering.
+   → *Failure*: Even at `temperature=0.0`, MoE routing variance shifted candidate phrasing across the `neutral` regex boundary on `Godzilla` (`8` vs `6` kept).
+   → *Next step*: Canonicalize fiction framing in the generator schema (`work_or_film_context` field) before sentence rendering.
 6. **Wikidata Subclass Alias Gaps & Free-Tier Hosting/Quota Limits**:
-   - *Failure*: Child Wikidata items (`"bull"` `Q693690` under `Cattle` `Q830`) are not indexed automatically; Render Free (`512 MB` RAM) spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses); and `8` items remain in judge checkpoints for the next daily reset - `4` benchmark items stopped on `gemini-3.8-flash`'s `20 RPD` cap (HTTP `429`), while the `4` evaluation items stopped earlier on a read timeout rather than the cap; each file records its own `judge_quota_status`.
-   - *Next step*: Traverse 1-hop Wikidata `P279`/`P31` child labels at seed time, run always-on paid containers with Redis Pub/Sub at multi-pod scale, and resume the 2 remaining judge checkpoint calls.
+   → *Failure*: Child Wikidata items (`"bull"` `Q693690` under `Cattle` `Q830`) are not indexed automatically; Render Free (`512 MB` RAM) spins down after 15 idle minutes (`~50-60s` cold wake if keep-warm pauses); and `8` items remain in judge checkpoints for the next daily reset - `4` benchmark items stopped on `gemini-3.8-flash`'s `20 RPD` cap (HTTP `429`), while the `4` evaluation items stopped earlier on a read timeout rather than the cap; each file records its own `judge_quota_status`.
+   → *Next step*: Traverse 1-hop Wikidata `P279`/`P31` child labels at seed time, run always-on paid containers with Redis Pub/Sub at multi-pod scale, and resume the 2 remaining judge checkpoint calls.
 7. **The Word Rules Are Narrow Heuristics**:
-   - *Failure*: The keyword rules in `src/checks.py` (safety stems, jargon list, tautology pattern, dangerous-dare pattern, fiction framing and religious attribution keywords) match specific words, not meaning. The goldfish and jargon strings were removed, but sparkler-like dare patterns (and the taxonomic tautology pattern) remain. Section 1.5 shows what happens when the removed strings are gone: `fits_the_age` flagged none of the entanglement sentences and `safe` missed one sparkler paraphrase.
-   - *Next step*: Treat the verifier as the real check, measure each check on paraphrases it has not seen, and report per-check misses.
+   → *Failure*: The keyword rules in `src/checks.py` (safety stems, jargon list, tautology pattern, dangerous-dare pattern, fiction framing and religious attribution keywords) match specific words, not meaning. The goldfish and jargon strings were removed, but sparkler-like dare patterns (and the taxonomic tautology pattern) remain. Section 1.5 shows what happens when the removed strings are gone: `fits_the_age` flagged none of the entanglement sentences and `safe` missed one sparkler paraphrase.
+   → *Next step*: Treat the verifier as the real check, measure each check on paraphrases it has not seen, and report per-check misses.
 8. **`/fetch` Breaks Score Ties by a Hash, Not by Pipeline Rank**:
-   - *Failure*: `src/catalogue.py` sorts unseen facts by `(-fun_score, fact_id)` and `fact_id` is derived from a hash of the fact text. Only scores `3` and `4` occur in the data, so within a score level the order is effectively arbitrary and the pipeline's best-first ranking is discarded (for example the top-ranked octopus fact in the JSONL is returned third).
-   - *Next step*: Store the pipeline rank with each fact and sort by `(-fun_score, rank)`.
+   → *Failure*: `src/catalogue.py` sorts unseen facts by `(-fun_score, fact_id)` and `fact_id` is derived from a hash of the fact text. Only scores `3` and `4` occur in the data, so within a score level the order is effectively arbitrary and the pipeline's best-first ranking is discarded (for example the top-ranked octopus fact in the JSONL is returned third).
+   → *Next step*: Store the pipeline rank with each fact and sort by `(-fun_score, rank)`.

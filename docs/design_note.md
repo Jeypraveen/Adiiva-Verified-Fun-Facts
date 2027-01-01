@@ -10,29 +10,29 @@ The system separates **evidence-grounded LLM generation and verification (Part 1
 
 ```mermaid
 flowchart LR
-    subgraph P1["Part 1: Generate & Verify (Async / Protected API, $0.40 / 1K Kept)"]
-        Q["Raw Topic Query"] --> R["Wikidata + Wikipedia Resolver (Sense-Split + Full Article)"]
-        R --> E["Section-Scoped Snippets (<untrusted_evidence_data>)"]
-        E --> G["Batched Generator (Groq gpt-oss-20b, low reasoning)"]
-        G --> D["$0 Deterministic Pre-Checks"]
-        D -->|Fail w/ reason| A["candidate_audit & JSONL"]
-        D -->|Survivors| V["Chunked Verifier (Groq gpt-oss-120b, batch<=7)"]
-        V --> N["Local Dedupe ('New': Hash + Snippet/Num + bge-small ONNX)"]
-        N -->|Pass all 7 (<=10)| I["Server-Verified Catalogue Ingest"]
-        N -->|Fail or >10 cap| A
+    subgraph P1["Part 1 - Generate &amp; Verify (async, protected API, $0.40 per 1K kept)"]
+        Q["Raw topic query"] --> R["Wikidata + Wikipedia resolver<br/>sense-split, full article"]
+        R --> E["Section-scoped snippets<br/>fenced as untrusted data"]
+        E --> G["Batched generator<br/>Groq gpt-oss-20b, low reasoning"]
+        G --> D["$0 deterministic pre-checks"]
+        D -->|fail, with reason| A["candidate_audit + JSONL"]
+        D -->|survivors| V["Chunked verifier<br/>Groq gpt-oss-120b, batches of 7"]
+        V --> N["Local dedupe - check 7 'New'<br/>hash, snippet/number, bge-small ONNX"]
+        N -->|passes all 7, max 10 kept| I["Server-verified catalogue ingest"]
+        N -->|fails, or over the 10 cap| A
     end
 
-    subgraph P2["Part 2: Store & Fetch (Zero LLM Calls, Server p99 = 34.9 ms @ 381 RPS, client p99 = 585 ms / 44.8 ms Live)"]
-        F["GET /fetch (topic, reader_id, age_band, strictness, sense)"] --> M["In-RAM Matcher (Alias + 1-Delete/Prefix Fuzzy + Word Guard)"]
-        M -->|Unknown Topic| X["Record topic_miss_queue + Fast Miss (29.3 ms p99)"]
-        M -->|Topic ID(s)| C["Per-Topic LRU Active Fact Cache (60s TTL)"]
-        C --> S["Filter Age + Strictness + Reader-Seen"]
-        S --> W["Atomic DB Claim (reader_seen) + Return Top Facts"]
+    subgraph P2["Part 2 - Store &amp; Fetch (zero LLM calls, server p99 34.9 ms at 381 RPS)"]
+        F["GET /fetch<br/>topic, reader_id, age_band, strictness, sense"] --> M["In-RAM matcher<br/>alias, 1-delete fuzzy, word guard"]
+        M -->|unknown topic| X["Record topic_miss_queue<br/>fast miss, 29.3 ms p99"]
+        M -->|topic ids| C["Per-topic LRU active-fact cache<br/>60s TTL"]
+        C --> S["Filter age + strictness + reader-seen"]
+        S --> W["Atomic DB claim on reader_seen<br/>return top facts"]
     end
 
-    I --> DB[("Durable DB (SQLite WAL Local / Turso Cloud SQLite Live)")]
+    I --> DB[("Durable store<br/>SQLite WAL local / Turso Cloud live")]
     DB --> C
-    T["POST /facts/{id}/recall (Reason + Recalled-Evidence Hold)"] --> DB
+    T["POST /facts/:id/recall<br/>reason + recalled-evidence hold"] --> DB
     T --> C
 ```
 
