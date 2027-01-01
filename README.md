@@ -185,6 +185,7 @@ python -m scripts.run_evaluation
 See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) for full details:
 
 **Worst first, so it is not buried:**
+- **There is no topic-level safety gate, and this is the gap I consider most serious.** Safety is judged on generated fact text only; nothing inspects the requested topic before Wikipedia is retrieved. Ten plausible Wikipedia-derived sentences for topics children do type (`Holocaust`, `Hiroshima`, `guillotine`, `Jack the Ripper`, `slavery`...) were run through the deterministic checks: **it stopped `0 / 10`**. The safety lexicon covers sexual content, drugs and self-harm, and contains no term for killing, genocide or execution. The ten sample topics are all benign, so nothing in this evaluation measures the case that matters most. Plan in [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.0b.
 - **The verifier shows no measurable content selectivity.** By this project's own judge, kept facts
   pass all six content checks `24 / 69 = 34.8%`; candidates the pipeline **rejected** pass
   `12 / 36 = 33.3%`. A `+1.4` point gap - on this evidence the stage cannot be shown to separate

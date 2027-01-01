@@ -135,3 +135,31 @@ def test_judge_flagged_recall_selector_picks_7_targets_and_skips_demo_cow_fact()
     assert reasons.count("external judge: safe") == 1
     assert reasons.count("external judge: neutral") == 1
     assert reasons.count("external judge: true") == 5
+
+
+def test_topic_level_safety_gap_is_reproducible_and_documented() -> None:
+    """Pins a KNOWN, UNFIXED gap so it cannot silently change without the docs changing too.
+
+    The deterministic layer stops 0/10 sensitive-topic facts. This test asserts that reality rather
+    than the behaviour we want, so that if someone later adds violence terms to the lexicon the test
+    fails and forces the documentation in docs/evaluation_and_benchmark.md section 3.0b to be
+    updated with it. A test that quietly agreed with either outcome would be worthless.
+    """
+    from scripts.probe_topic_safety import SENSITIVE_TOPIC_FACTS
+    from src.checks import check_fits_age_rules, check_fun_rules, check_safe_rules
+
+    stopped = [
+        fact
+        for topic, fact in SENSITIVE_TOPIC_FACTS
+        if not (
+            check_safe_rules(fact).passed
+            and check_fits_age_rules(fact, [topic]).passed
+            and check_fun_rules(fact).passed
+        )
+    ]
+    assert len(SENSITIVE_TOPIC_FACTS) == 10
+    assert stopped == [], (
+        "The rule layer now stops some sensitive-topic facts. That is an improvement - update "
+        "docs/evaluation_and_benchmark.md section 3.0b and the README limitation, which both state "
+        f"0/10, then adjust this test. Newly stopped: {stopped}"
+    )
