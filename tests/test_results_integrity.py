@@ -216,8 +216,14 @@ def test_documented_test_count_matches_the_suite_actually_collected(request) -> 
     import re
 
     collected = request.session.testscollected
-    full_run = request.config.option.keyword == "" and not request.config.option.file_or_dir[1:]
-    if not full_run:
+    # Only bind on a whole-suite run (`pytest`, as the README and CI invoke it). Any narrowing -
+    # a named file, a -k filter, a marker - legitimately collects fewer and must not fail here.
+    narrowed = bool(
+        request.config.option.file_or_dir
+        or request.config.option.keyword
+        or getattr(request.config.option, "markexpr", "")
+    )
+    if narrowed:
         return
 
     readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
