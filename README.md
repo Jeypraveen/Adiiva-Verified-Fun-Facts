@@ -197,6 +197,11 @@ See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmar
   still `kept` in the deliverable.
 - **The `New` check missed a plain duplicate**: lines 70 and 72 both give Ganesha an elephant head.
 - **Reproductive anatomy reached `min_age 7`** (line 8). Recalled live.
+- **`GET /fetch` is public, unauthenticated and unrate-limited, and it writes**: each call inserts into `reader_seen` and `topic_miss_queue`, so a guessed `reader_id` can exhaust a real reader's facts and the miss queue can be inflated at will (reviewing this repo took it from `1` to `69`).
+- **The L1 snapshot rebuild holds a global lock** (`Catalogue._get_l1`): invisible at 13 topics, a stall for every request at the `1M`-topic scale the design note proposes.
+- **Religious neutrality is keyword-deep**: a religion word anywhere counts as attribution, and synonyms evade the rule - *"Hindus aside, Ganesha removes obstacles"*, *"Ganesha clears obstacles"* and *"remover of all barriers"* all pass.
+- **The build is not reproducible**: `requirements.txt` pins only lower bounds, and `pytest`/`locust` are installed into the production image.
+- **`messy` wrongly resolves to `Lionel Messi`**; `luna`, `ox`, `calf` and `firecrackers` still miss.
 - **An unknown topic is only recorded, never generated**: nothing in `src/` or `scripts/` consumes `topic_miss_queue`. The response field was called `queued_for_generation`, which promised work the system does not do; it is now `miss_recorded`.
 1. `fun_score >= 3` admits accurate encyclopedic facts and `7/7` village geography facts on *Llanfair Kilgeddin* (`34.78%` All-6 judge agreement on samples; `gpt-oss-20b` solo matched or beat the `20b + 120b` hybrid on judge agreement at `$0.1756/1K` vs `$0.3109/1K`).
 2. `7 / 69` sample kept facts disagreed with the external judge on `true` or `safe` (6 dropped hedges/scope or added tail clauses, plus 1 `octopus` reproductive-anatomy fact with `gonad`/`testis`/`ovary`), and `1` `Ganesha` fact failed `neutral`. On the live service, [scripts/recall_judge_flagged.py](scripts/recall_judge_flagged.py) recalled `7` of those `8` facts via `POST /facts/{id}/recall` (`"external judge: <failed check>"`), skipping the `cow` `"very active"` fact so it is recalled live in the demo; `samples/ten_topics.jsonl` and the published precision numbers describe the set **before** these recalls.

@@ -144,6 +144,33 @@ Tested across 8 fixed topics (`octopus`, `volcanoes`, `Mercury`, `Godzilla`, `Ga
 
 ### 3.0 Worst Known Failures, Stated First
 
+**Operational and security gaps found in the same review, none of them fixed:**
+
+- **`GET /fetch` is public, unauthenticated, unrate-limited - and it WRITES.** Every call inserts
+  into `reader_seen` and, on a miss, into `topic_miss_queue`. Two consequences: anyone who guesses
+  or learns a `reader_id` can burn through that reader's unseen facts so the real reader gets
+  `all_seen`, and anyone can inflate `topic_miss_queue` with arbitrary strings. Reviewing this
+  repository alone took `queued_misses` from `1` to `69`. A production version needs per-IP rate
+  limiting and either opaque/signed reader tokens or an authenticated session.
+- **The L1 snapshot rebuild holds a global lock.** `Catalogue._get_l1` (`src/catalogue.py`) holds
+  `self._cache_lock` while `_build_l1_snapshot()` runs three queries and reconstructs the whole
+  `TopicMatcher`. At the prototype's 13 topics this is invisible; at the design note's `1M` topics
+  and `~6M` aliases every request would stall behind one rebuild each TTL. The proposed shared
+  `mmap` trie would remove this, and is not built.
+- **Religious neutrality is weaker than the rule suggests.** Beyond the word-order miss on line 69,
+  `check_neutral_rules` treats the mere presence of a religion word as attribution, and misses
+  synonyms. All three of these pass today: *"Hindus aside, Ganesha removes obstacles."*,
+  *"Ganesha clears obstacles."*, *"Ganesha is the remover of all barriers."* Attribution needs to
+  be a grammatical relationship, not a keyword.
+- **The build is not reproducible and ships test tooling to production.**
+  `requirements.txt` pins only lower bounds (`>=`), so a deploy months from now may resolve
+  different versions than the ones these results were measured on. It also installs `pytest` and
+  `locust` into the Render image, which no production path uses.
+- **`messy` resolves to `Lionel Messi`** via `fuzzy_symspell`. It is an ordinary English word and
+  should take the fast miss path; the common-word guard did not stop it. Other everyday names
+  still miss entirely (`luna`, `ox`, `calf`, `firecrackers`).
+
+
 An independent review found these. They are listed before the rest because burying them would be
 the dishonest choice, and because each is a failure of a check the assignment names explicitly.
 
