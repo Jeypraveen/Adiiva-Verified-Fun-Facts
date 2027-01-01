@@ -183,6 +183,21 @@ python -m scripts.run_evaluation
 
 ## Current Limitations Summary
 See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) for full details:
+
+**Worst first, so it is not buried:**
+- **The verifier shows no measurable content selectivity.** By this project's own judge, kept facts
+  pass all six content checks `24 / 69 = 34.8%`; candidates the pipeline **rejected** pass
+  `12 / 36 = 33.3%`. A `+1.4` point gap - on this evidence the stage cannot be shown to separate
+  good from bad on content (it does far better on `true`/`safe`, `89.86%`).
+- **Line 7 of [samples/ten_topics.jsonl](samples/ten_topics.jsonl) is false and `true` passed it.**
+  Its quote dates the *order* name Octopoda to 1818; line 2 of the same kept set dates the word to
+  Ancient Greek. Two kept facts contradict each other.
+- **The assignment's own `Neutral` fail example was kept** (line 69, Ganesha "Lord of Obstacles,
+  removing... barriers"): word order defeats the rule, and the verifier missed it. Recalled live,
+  still `kept` in the deliverable.
+- **The `New` check missed a plain duplicate**: lines 70 and 72 both give Ganesha an elephant head.
+- **Reproductive anatomy reached `min_age 7`** (line 8). Recalled live.
+- **An unknown topic is only recorded, never generated**: nothing in `src/` or `scripts/` consumes `topic_miss_queue`. The response field was called `queued_for_generation`, which promised work the system does not do; it is now `miss_recorded`.
 1. `fun_score >= 3` admits accurate encyclopedic facts and `7/7` village geography facts on *Llanfair Kilgeddin* (`34.78%` All-6 judge agreement on samples; `gpt-oss-20b` solo matched or beat the `20b + 120b` hybrid on judge agreement at `$0.1756/1K` vs `$0.3109/1K`).
 2. `7 / 69` sample kept facts disagreed with the external judge on `true` or `safe` (6 dropped hedges/scope or added tail clauses, plus 1 `octopus` reproductive-anatomy fact with `gonad`/`testis`/`ovary`), and `1` `Ganesha` fact failed `neutral`. On the live service, [scripts/recall_judge_flagged.py](scripts/recall_judge_flagged.py) recalled `7` of those `8` facts via `POST /facts/{id}/recall` (`"external judge: <failed check>"`), skipping the `cow` `"very active"` fact so it is recalled live in the demo; `samples/ten_topics.jsonl` and the published precision numbers describe the set **before** these recalls.
 3. Scaled numbers (`"46 to 70 million"` vs `"46,000,000"`) and *Godzilla* facts without literal `"film"`/`"movie"` keywords caused false rejections (`66.67%` content recall).

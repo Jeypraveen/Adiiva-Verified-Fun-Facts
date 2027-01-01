@@ -101,7 +101,7 @@ class FetchResponse(BaseModel):
     matched_topic_ids: list[str] = Field(default_factory=list)
     ambiguous: bool = False
     available_senses: list[str] = Field(default_factory=list)
-    queued_for_generation: bool = False
+    miss_recorded: bool = False
     facts: list[ServedFact] = Field(default_factory=list)
     server_latency_ms: float
 
@@ -984,7 +984,7 @@ class CatalogueService:
                 match_strategy=m_res.match_strategy,
                 ambiguous=m_res.ambiguous,
                 available_senses=m_res.available_senses,
-                queued_for_generation=queued,
+                miss_recorded=queued,
                 facts=[],
                 server_latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             )
