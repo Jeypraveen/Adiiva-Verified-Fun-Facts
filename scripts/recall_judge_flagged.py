@@ -24,14 +24,20 @@ import httpx
 from src.checks import fact_norm_hash
 from src.config import PROJECT_ROOT, Settings
 
-DEMO_RESERVED_FACT_ID = "fact_64908934fe01c8a6"
+# No fact is held back for the demo any more. The previous reserved fact ("Cattle sleep only
+# about four hours a day, so they're very active...") was factually wrong and was left serving so
+# the video could recall it on camera. Three independent reviewers called that indefensible, and
+# the regenerated catalogue no longer contains it. The demo now recalls a correct fact and says
+# on camera that it is a demonstration, which shows the same capability without serving a known
+# falsehood to children.
+DEMO_RESERVED_FACT_ID: str | None = None
 RECALL_TARGET_CHECKS = ("true", "safe", "neutral")
 
 
 def select_judge_flagged_recalls(
     eval_json_path: Path | None = None,
     *,
-    skip_fact_ids: frozenset[str] = frozenset({DEMO_RESERVED_FACT_ID}),
+    skip_fact_ids: frozenset[str] = frozenset(),
 ) -> list[dict[str, str]]:
     """Derive recall targets strictly from automated judge disagreements in evaluation_results.json."""
     path = eval_json_path or (PROJECT_ROOT / "results" / "evaluation_results.json")
@@ -73,7 +79,7 @@ def main() -> int:
     args = parser.parse_args()
 
     targets = select_judge_flagged_recalls()
-    print(f"Selected {len(targets)} automated-judge recall target(s) (skipping {DEMO_RESERVED_FACT_ID} for demo):")
+    print(f"Selected {len(targets)} automated-judge recall target(s) (none reserved for the demo):")
     for t in targets:
         print(f"  - {t['fact_id']} [{t['topic']}] reason='{t['reason']}' | {t['fact_text']}")
 

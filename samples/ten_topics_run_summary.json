@@ -1,26 +1,26 @@
 {
   "topics_count": 10,
-  "jsonl_lines": 111,
-  "kept_facts": 69,
-  "rejected_candidates": 42,
-  "total_prompt_tokens": 57012,
-  "total_completion_tokens": 14381,
-  "total_reasoning_tokens": 8157,
-  "total_tokens": 71393,
-  "total_paid_equivalent_cost_usd": 0.023498,
-  "measured_cost_per_1000_kept_usd": 0.3406,
+  "jsonl_lines": 117,
+  "kept_facts": 63,
+  "rejected_candidates": 54,
+  "total_prompt_tokens": 60752,
+  "total_completion_tokens": 15706,
+  "total_reasoning_tokens": 9251,
+  "total_tokens": 76458,
+  "total_paid_equivalent_cost_usd": 0.025412,
+  "measured_cost_per_1000_kept_usd": 0.4034,
   "per_topic_ledger": [
     {
       "topic_query": "octopus",
       "resolved_senses": [
         "Octopus"
       ],
-      "kept_count": 8,
-      "rejected_count": 5,
-      "prompt_tokens": 5869,
-      "completion_tokens": 1806,
-      "reasoning_tokens": 1055,
-      "cost_usd": 0.00270915
+      "kept_count": 7,
+      "rejected_count": 6,
+      "prompt_tokens": 6028,
+      "completion_tokens": 1566,
+      "reasoning_tokens": 855,
+      "cost_usd": 0.00258516
     },
     {
       "topic_query": "volcanoes",
@@ -29,22 +29,22 @@
       ],
       "kept_count": 7,
       "rejected_count": 5,
-      "prompt_tokens": 5595,
-      "completion_tokens": 1434,
-      "reasoning_tokens": 796,
-      "cost_usd": 0.00235397
+      "prompt_tokens": 6220,
+      "completion_tokens": 2391,
+      "reasoning_tokens": 1644,
+      "cost_usd": 0.00320423
     },
     {
       "topic_query": "the moon",
       "resolved_senses": [
         "Moon"
       ],
-      "kept_count": 10,
-      "rejected_count": 3,
-      "prompt_tokens": 5866,
-      "completion_tokens": 1645,
-      "reasoning_tokens": 963,
-      "cost_usd": 0.00259645
+      "kept_count": 8,
+      "rejected_count": 5,
+      "prompt_tokens": 6082,
+      "completion_tokens": 1889,
+      "reasoning_tokens": 1172,
+      "cost_usd": 0.00282126
     },
     {
       "topic_query": "Mercury",
@@ -54,23 +54,23 @@
         "Mercury (mythology) (mythology)"
       ],
       "kept_count": 10,
-      "rejected_count": 3,
-      "prompt_tokens": 12125,
-      "completion_tokens": 2248,
-      "reasoning_tokens": 1348,
-      "cost_usd": 0.00421329
+      "rejected_count": 5,
+      "prompt_tokens": 12993,
+      "completion_tokens": 2285,
+      "reasoning_tokens": 1423,
+      "cost_usd": 0.00449767
     },
     {
       "topic_query": "Godzilla",
       "resolved_senses": [
         "Godzilla"
       ],
-      "kept_count": 7,
-      "rejected_count": 6,
-      "prompt_tokens": 6038,
-      "completion_tokens": 1097,
-      "reasoning_tokens": 429,
-      "cost_usd": 0.00221261
+      "kept_count": 6,
+      "rejected_count": 7,
+      "prompt_tokens": 4617,
+      "completion_tokens": 842,
+      "reasoning_tokens": 279,
+      "cost_usd": 0.00153662
     },
     {
       "topic_query": "Ganesha",
@@ -79,46 +79,46 @@
       ],
       "kept_count": 10,
       "rejected_count": 3,
-      "prompt_tokens": 6299,
-      "completion_tokens": 2086,
-      "reasoning_tokens": 1348,
-      "cost_usd": 0.00302589
+      "prompt_tokens": 6757,
+      "completion_tokens": 1724,
+      "reasoning_tokens": 970,
+      "cost_usd": 0.00289155
     },
     {
       "topic_query": "fireworks",
       "resolved_senses": [
         "Fireworks"
       ],
-      "kept_count": 9,
-      "rejected_count": 3,
-      "prompt_tokens": 5086,
-      "completion_tokens": 1297,
-      "reasoning_tokens": 646,
-      "cost_usd": 0.00216737
+      "kept_count": 5,
+      "rejected_count": 8,
+      "prompt_tokens": 5187,
+      "completion_tokens": 1351,
+      "reasoning_tokens": 728,
+      "cost_usd": 0.00220323
     },
     {
       "topic_query": "cow",
       "resolved_senses": [
         "Cattle"
       ],
-      "kept_count": 3,
-      "rejected_count": 7,
-      "prompt_tokens": 5091,
-      "completion_tokens": 1515,
-      "reasoning_tokens": 894,
-      "cost_usd": 0.00232272
+      "kept_count": 1,
+      "rejected_count": 12,
+      "prompt_tokens": 5642,
+      "completion_tokens": 2227,
+      "reasoning_tokens": 1427,
+      "cost_usd": 0.00297426
     },
     {
       "topic_query": "Lionel Messi",
       "resolved_senses": [
         "Lionel Messi"
       ],
-      "kept_count": 5,
-      "rejected_count": 7,
-      "prompt_tokens": 4186,
-      "completion_tokens": 1219,
-      "reasoning_tokens": 659,
-      "cost_usd": 0.00173878
+      "kept_count": 9,
+      "rejected_count": 3,
+      "prompt_tokens": 6178,
+      "completion_tokens": 1397,
+      "reasoning_tokens": 734,
+      "cost_usd": 0.00250771
     },
     {
       "topic_query": "Pterostichus ebeninus",
@@ -127,10 +127,10 @@
       ],
       "kept_count": 0,
       "rejected_count": 0,
-      "prompt_tokens": 857,
+      "prompt_tokens": 1048,
       "completion_tokens": 34,
       "reasoning_tokens": 19,
-      "cost_usd": 0.00015793
+      "cost_usd": 0.0001904
     }
   ]
 }

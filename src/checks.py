@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from pathlib import Path
 from typing import Iterable
 
 from src.models import CheckVerdict, EntityKind, EvidenceSnippet
@@ -374,6 +375,102 @@ def check_fits_age_rules(fact_text: str, topic_terms: Iterable[str] = ()) -> Che
             reason=f"Contains overly complex vocabulary ({long_words[0]}) unsuitable for first reading by ages 6-12.",
         )
     return CheckVerdict(passed=True)
+
+
+_LEXICON_FILE = Path(__file__).resolve().parent / "english_common_words.txt"
+
+
+def _load_common_words() -> frozenset[str]:
+    if not _LEXICON_FILE.exists():
+        return frozenset()
+    return frozenset(w.strip().lower() for w in _LEXICON_FILE.read_text(encoding="utf-8").splitlines() if w.strip())
+
+
+_COMMON_WORDS: frozenset[str] = _load_common_words()
+
+
+def uncommon_words(fact_text: str, topic_terms: Iterable[str] = (), min_len: int = 5) -> list[str]:
+    """Words a 6-to-7-year-old is unlikely to know: not the topic's own name, not common English.
+
+    Flesch-Kincaid alone cannot see this. "The Moon's shape is a slightly scalene ellipsoid" is a
+    short sentence and scores an easy grade, yet "scalene" and "ellipsoid" put it far outside a
+    six-year-old's vocabulary. Scored against the same `english_common_words.txt` the matcher uses.
+
+    Proper nouns are excluded: a name like "Ifukube" or "Rosario" is unusual but does not make a
+    sentence hard to read, and children meet unfamiliar names constantly.
+    """
+    # Stem the topic's own words too: the subject usually appears pluralised in the sentence
+    # ("Octopus" -> "Octopuses have three hearts"), and matching on the exact form only would
+    # flag the topic noun itself as rare vocabulary - inflating min_age on the simplest facts.
+    topic_vocab: set[str] = set()
+    for t in topic_terms:
+        for w in re.findall(r"[A-Za-z]+", t):
+            topic_vocab.add(w.lower())
+            topic_vocab.add(_simple_stem(w.lower()))
+    words = re.findall(r"[A-Za-z]+", fact_text)
+    out: list[str] = []
+    for idx, w in enumerate(words):
+        low = w.lower()
+        if len(w) < min_len or low in topic_vocab or _simple_stem(low) in topic_vocab or low in _COMMON_WORDS:
+            continue
+        if idx > 0 and w[:1].isupper():  # mid-sentence capital -> proper noun
+            continue
+        if _simple_stem(low) in _COMMON_WORDS:
+            continue
+        out.append(low)
+    return out
+
+
+def reading_difficulty_age_floor(fact_text: str, topic_terms: Iterable[str] = ()) -> int:
+    """Deterministic lower bound on `min_age`, from sentence complexity AND vocabulary.
+
+    The verifier's `min_age` is an opinion, and it under-rates dense sentences: "The Moon's shape is
+    a slightly scalene ellipsoid, stretched by Earth's gravity" came back as age 7, and "Fireworks
+    are low explosive pyrotechnic devices used for aesthetic and entertainment purposes" as age 6 -
+    one of only two facts in the whole catalogue a six-year-old was offered.
+
+    Two independent signals, because each misses what the other catches:
+      - Flesch-Kincaid, scored with the topic's own multi-syllable nouns removed, catches long
+        winding sentences. It is blind to short sentences made of hard words.
+      - Rare vocabulary catches exactly those: "scalene ellipsoid" is a short, easy-scoring phrase
+        and still far outside a six-year-old's reach.
+
+    Returns the stricter of the two. Only ever RAISES `min_age`, so it cannot make a hard fact look
+    easy - a wrong answer here costs a fact its youngest readers, never a child an unreadable fact.
+    """
+    topic_vocab: set[str] = set()
+    for t in topic_terms:
+        for w in re.findall(r"[A-Za-z]+", t):
+            topic_vocab.add(w.lower())
+            topic_vocab.add(_simple_stem(w.lower()))
+    # Drop the topic's own words AND mid-sentence proper nouns before scoring readability:
+    # "Rosario, Argentina" adds eight syllables and no difficulty, which pushed a plain
+    # date-of-birth sentence to a grade-8 floor.
+    words = re.findall(r"[A-Za-z]+", fact_text)
+    scoreable = [
+        w
+        for idx, w in enumerate(words)
+        if w.lower() not in topic_vocab
+        and _simple_stem(w.lower()) not in topic_vocab
+        and not (idx > 0 and w[:1].isupper())
+    ]
+    stripped = " ".join(scoreable)
+    if not stripped:
+        return 6
+
+    grade = estimate_fk_grade(stripped)
+    fk_floor = 10 if grade >= 12.0 else 9 if grade >= 9.5 else 8 if grade >= 8.5 else 6
+
+    # A SINGLE unfamiliar word does not make a sentence unreadable - children meet new words in
+    # context constantly, and "The Moon is Earth's only natural satellite" is fine for a six-year-old
+    # despite "satellite". Two or more is where a sentence stops being readable on first pass.
+    # Measured on the 69 committed facts: the earlier, harsher curve (1 -> 7, 2 -> 9) pushed facts
+    # servable at ages 6-8 from 50 down to 32 while catching nothing extra - both genuinely bad
+    # sentences ("pyrotechnic... aesthetic", "scalene ellipsoid") still floor at 10 on this curve.
+    n_rare = len(uncommon_words(fact_text, topic_terms))
+    vocab_floor = 10 if n_rare >= 3 else 8 if n_rare == 2 else 6
+
+    return max(fk_floor, vocab_floor)
 
 
 def check_fun_rules(fact_text: str) -> CheckVerdict:

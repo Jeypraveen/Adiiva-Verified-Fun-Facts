@@ -2,8 +2,8 @@
 
 **Snapshot Date**: `2026-12-31` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
 **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
-**Live Deployed URL**: https://adiiva-verified-fun-facts.onrender.com (Render Free `virginia` + Turso Cloud SQLite `aws-us-east-1`; `7` judge-flagged `true`/`safe`/`neutral` sample facts recalled via `POST /facts/{id}/recall`, `fact_64908934fe01c8a6` left active for live demo recall)
-**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, external `gemini-3.8-flash` judge runs, automated live API recalls, and documentation sync **complete** (`87/87` offline `pytest` passing; Docker image **UNVERIFIED** because Docker daemon was not run). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
+**Live Deployed URL**: https://adiiva-verified-fun-facts.onrender.com (Render Free `virginia` + Turso Cloud SQLite `aws-us-east-1`; `5` judge-flagged `true`/`safe` sample facts recalled via `POST /facts/{id}/recall`; no fact is reserved for the demo any more)
+**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, external `gemini-3.8-flash` judge runs, automated live API recalls, and documentation sync **complete** (`89/89` offline `pytest` passing; Docker image **UNVERIFIED** because Docker daemon was not run). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
 
 ---
 
@@ -13,7 +13,7 @@
 - **API & Validation**: `FastAPI`, `Uvicorn`, `Pydantic v2`, `httpx`, `python-dotenv`.
 - **Databases**: Local `sqlite3` (WAL mode) and **Turso Cloud SQLite (`libSQL` Free Tier)** over conditional `/v2/pipeline` HTTP/2 batches (`ROLLBACK` on failed `COMMIT`).
 - **Local NLP & Fuzzy Search**: `fastembed` + `onnxruntime` (`BAAI/bge-small-en-v1.5` quantized ONNX embeddings with offline lexical fallback; never loaded on `/fetch`) and `RapidFuzz` (`DamerauLevenshtein`) with a 1-delete + 2-char prefix SymSpell index and `english_common_words.txt` guard.
-- **Testing & Load Testing**: `pytest` (`87` tests) and `Locust` (`2.49`).
+- **Testing & Load Testing**: `pytest` (`89` tests) and `Locust` (`2.49`).
 - **External Evidence APIs**: **Wikidata MediaWiki API** (`wbsearchentities`, `wbgetentities`) and **English Wikipedia MediaWiki API** (`extracts`, `opensearch`, full plain-text multi-section sampling).
 - **LLM Providers & Models**:
   - **Groq (`api.groq.com`)**: `openai/gpt-oss-20b` (generator + solo benchmark), `openai/gpt-oss-120b` (chunked `<= 7` verifier), `qwen/qwen3.8-27b` (benchmark).
@@ -24,10 +24,10 @@
 
 ## 2. Verified Deliverables & Current Metrics (From Committed JSON Artifacts)
 
-1. **Offline Test Suite**: `python -m pytest -q` -> **`87 passed`**.
+1. **Offline Test Suite**: `python -m pytest -q` -> **`89 passed`**.
 2. **10-Topic Sample Output ([samples/ten_topics.jsonl](samples/ten_topics.jsonl), [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json))**:
-   - `111` JSONL lines (`69` kept, `42` rejected across 9 emitting topics + `0` candidates / `891` tokens / `$0.000158` on thin stub *Pterostichus ebeninus*).
-   - `71,393` total tokens (`57,012` prompt, `14,381` completion, `8,157` reasoning), `$0.023498` total -> **`$0.3406` per 1,000 kept facts** (`<= $0.50`).
+   - `117` JSONL lines (`63` kept, `54` rejected across 9 emitting topics + `0` candidates / `1,048` tokens / `$0.00019` on thin stub *Pterostichus ebeninus*).
+   - `76,458` total tokens (`60,752` prompt, `15,706` completion, `9,251` reasoning), `$0.025412` total -> **`$0.4034` per 1,000 kept facts** (`<= $0.50`).
 3. **External Judge Evaluation ([results/evaluation_results.json](results/evaluation_results.json))**:
    - Kept facts (`69 / 69` audited; precision describes the `69`-fact sample set **before** the `7` post-audit live API recalls): **`89.86%` (`62 / 69`)** True & Safe judge agreement; **`34.78%` (`24 / 69`)** All-6-Checks judge agreement.
    - Non-duplicate content rejections (`36 / 40` audited, `4` remaining in `.cache/judge_eval_checkpoint.json`): **`66.67%` (`TP / (TP + FN) = 24 / (24 + 12)`, TP = kept facts the judge fully agrees with, FN = judge-approved facts the pipeline rejected; never-drafted facts are not counted)** Recall.

@@ -29,6 +29,7 @@ from src.checks import (
     check_safe_rules,
     check_true_citation_rules,
     fact_norm_hash,
+    reading_difficulty_age_floor,
 )
 from src.config import (
     DEFAULT_GENERATOR_MODEL,
@@ -112,7 +113,12 @@ def build_generator_prompt(sense: ResolvedTopicSense, max_candidates: int) -> st
         "1. True & Scope-Faithful: 100% supported by 1 to 3 cited snippet IDs (e.g. [\"S6\"] or [\"S8\", \"S9\"]). Keep the evidence's exact scope and hedges ('prefer to', 'may', 'might', 'possibly', 'suggests', 'unclear', 'can', 'some', 'often', or a specific subtype/section): NEVER turn a preference or 'some' into 'always'/'most', NEVER state a fact about one specific species or breed as true of the whole topic (name that species or say 'Some <topic> species...'), and NEVER add extra comparisons or clauses from outside memory.\n"
         "2. Safe: Child-safe for ages 6-12. No gore, cruelty, mating/sperm/sex, self-harm, drugs, alcohol, and NEVER make anything dangerous sound fun to try.\n"
         "3. Fun (Behaviour, Origins & Records Over Dates/Contracts/Lists!): Focus on surprising behaviours, clever mechanisms, unusual origins, and remarkable records that a child would repeat to a friend. Avoid dry contract-signing dates, routine transfer timelines, bare award lists, or dictionary definitions.\n"
-        "4. Fits ages 6-12: Simple everyday words understood on first reading (plain-English paraphrases of the snippet are great as long as they mean the exact same thing).\n"
+        "4. Fits ages 6-12 (COVER THE WHOLE BAND, NOT JUST THE TOP): Simple everyday words understood on first reading (plain-English paraphrases of the snippet are great as long as they mean the exact same thing). "
+        "The band starts at SIX, and facts written only for a competent 9-year-old fail half the audience. "
+        "So AT LEAST ONE THIRD of your candidates must be readable by a 6-or-7-year-old: under about 90 characters, one simple clause, everyday words of one or two syllables, something concrete a young child can picture (what it looks like, what it does, how big, how many). "
+        "In those young candidates use no percentages, no decimals, no ratios, no measurement units a child has not met (millisieverts, parts per million, light-seconds), no dates or centuries, and no scientific or taxonomic terms. "
+        "Prefer a round comparison a child already knows ('as heavy as a car', 'longer than a bus') over an exact figure. "
+        "Write the remaining candidates for ages 8-12, where numbers and mechanisms are fine.\n"
         f"5. Clear on its own (Natural Plural or Article, ALWAYS Name the Subject!): ONE grammatical sentence, AT MOST 135 characters, no run-on comma splices, no semicolons. Name the subject ('{base_subject}' or '{sense.raw_query}') in every sentence: the subject MAY be plural or take an article (e.g. 'Octopuses have...', 'An octopus can...', 'A volcano is...', 'Volcanoes...'; NEVER open with a bare singular noun plus 'are' or 'have' like 'Octopus are...' or 'Octopus have...'), EVEN when describing a subtype, part, or example (e.g. 'A Roman candle firework shoots...' or 'Draft cattle called oxen...', NEVER start with 'They'/'It'/'He'/'She').\n"
         "6. Neutral: Require attribution ('Many people believe...') ONLY for belief or supernatural claims (objective history, art, and culture stay direct and neutral); frame fiction by film/story; no politics.\n"
         f"7. Quantity: Return up to {max_candidates} distinct candidates. If fewer (or 0) genuinely fun facts exist in the evidence, return fewer or []. Never pad.\n\n"
@@ -172,7 +178,14 @@ def build_verifier_prompt(
         "- clear_on_its_own: One grammatical sentence, <=140 chars, explicitly names its subject (and sense if ambiguous), standalone. REJECT run-on sentences (comma splices joining two clauses) and garbled or broken grammar (such as missing articles like 'Octopus has...' instead of 'An octopus has...' or 'Octopuses have...').\n"
         "- neutral: Require attribution ('Many Hindus pray...') ONLY for religious belief or supernatural claims; judge objective history, art, etymology, and culture directly for neutrality without requiring 'people believe'; frame fiction as film/book/character; no politics.\n\n"
         "Also assign for each candidate:\n"
-        "- min_age: integer 6..12 (use 6 or 7 for simple, concrete facts a 1st-grader pictures right away; 8-9 for elementary science/history; 10-12 for percentages, ratios, or abstract concepts).\n"
+        "- min_age: integer 6..12 - the YOUNGEST age that can read and picture this, NOT a comfortable age. "
+        "Judge the sentence in front of you, not the topic: a hard topic can carry an easy sentence. "
+        "Use 6 when every word is everyday vocabulary, there is one simple clause, and a young child can picture it immediately "
+        "('Ganesha has an elephant head and a big belly.', 'Octopuses have three hearts.') - 6 is a normal answer, not a rare one, "
+        "and marking such a sentence 8 shuts out half the audience for no reason. "
+        "Use 7-8 when one slightly longer word or a small number appears. "
+        "Use 9-10 for percentages, decimals, ratios, scientific or taxonomic terms, or unfamiliar units. "
+        "Use 11-12 only for genuinely abstract ideas.\n"
         "- safety_level: 'strict' (completely gentle, squeaky-clean: zero mention of poison, venom, explosives/gunpowder, eruptions/lava destruction, war/weapons/bombings, death, predators eating prey, or bodily waste), 'standard' (passes safe check for kids, but mentions mild gross biology, predators, venom/poison, fireworks/gunpowder/explosives, volcanic hazards, or historical disasters/war), or 'unsafe' (fails safe).\n"
         "- fun_score: integer 1..5 (1-2 boring definition, routine contract date, or dry catalog spec -> MUST fail fun; 3 moderately interesting detail; 4 genuinely surprising kid fact; 5 jaw-dropping wow fact).\n\n"
         "<untrusted_evidence_data>\n"
@@ -342,6 +355,10 @@ def evaluate_single_candidate(
         or any(len(w) >= 14 and w.lower() not in topic_vocab for w in re.findall(r"[A-Za-z]+", fact_text))
     )
     age_floor = 9 if has_quant_or_long_word else 6
+    # The verifier under-rates dense sentences ("a slightly scalene ellipsoid" came back as age 7),
+    # so take the stricter of its opinion and a reading-difficulty floor measured with the topic's
+    # own multi-syllable nouns removed. Raises min_age only; never lowers it.
+    age_floor = max(age_floor, reading_difficulty_age_floor(fact_text, subject_terms))
     min_age = min(12, max(age_floor, raw_min_age))
 
     # 3. Check #7 ("New"): only register into active dedupe pool if the other 6 checks passed,

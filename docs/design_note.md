@@ -10,7 +10,7 @@ The system separates **evidence-grounded LLM generation and verification (Part 1
 
 ```mermaid
 flowchart LR
-    subgraph P1["Part 1: Generate & Verify (Async / Protected API, $0.31-$0.34 / 1K Kept)"]
+    subgraph P1["Part 1: Generate & Verify (Async / Protected API, $0.40 / 1K Kept)"]
         Q["Raw Topic Query"] --> R["Wikidata + Wikipedia Resolver (Sense-Split + Full Article)"]
         R --> E["Section-Scoped Snippets (<untrusted_evidence_data>)"]
         E --> G["Batched Generator (Groq gpt-oss-20b, low reasoning)"]
@@ -42,13 +42,13 @@ flowchart LR
 
 1. **Evidence-First Full-Article Retrieval**:
    - Querying Wikidata (`wbsearchentities`, `wbgetentities`) and full plain-text English Wikipedia articles (`lastrevid` pinned) *before* generation restricts candidates to numbered snippets (`1..3` cited IDs per fact), each carrying its `[Section Heading]` and preceding sentence so scope is preserved.
-   - **Thin topics & security**: Obscure topics (*Pterostichus ebeninus*, 1 Wikidata line) return `0` candidates (`$0.000158` spent) without padding. Wiki text is sanitized (`<`/`>` neutralized) and fenced inside `<untrusted_evidence_data>` as inert data.
+   - **Thin topics & security**: Obscure topics (*Pterostichus ebeninus*, 1 Wikidata line) return `0` candidates (`$0.00019` spent) without padding. Wiki text is sanitized (`<`/`>` neutralized) and fenced inside `<untrusted_evidence_data>` as inert data.
 2. **Word-Boundary Hard-Topic Framing**:
    - **Ambiguity (`Mercury`)**: Disambiguation pages split into up to 3 top senses (`planet`, `element`, `mythology`); each fact must name its sense explicitly or fail `clear_on_its_own`.
    - **Fiction (`Godzilla`), Religion (`Ganesha`) & Living People (`Lionel Messi`)**: Wikidata claims (`P31`, `P570`) and word-boundary regexes require film/story framing for fiction, believer attribution for supernatural claims, and objective dated facts without politics or gossip for living people.
-3. **Two-Stage Verification Funnel (`$0.3406 / 1,000` Kept on Samples, `$0.3109 / 1,000` on Benchmark)**:
-   - **Cost basis**: both runs executed on `$0`-billing free tiers; every figure is imputed from published paid rates (`src/config.py`). The sample mean hides a `3.2x` per-topic spread (`cow` alone costs `$0.7742 / 1,000`, over the cap), and the cap breaks below `4.70` kept facts per topic against this sample's `6.9` - so `$0.50` is met on these 10 topics, not established at 1M-topic scale.
-   - **Stage A (`$0` Deterministic Rules)**: Enforces `len <= 140`, single sentence, subject/sense presence, bare-singular grammar guard, hedge preservation (`may`, `prefer`, `possibly`, `suggests`, `unclear`), child-safety/dare regexes, Flesch-Kincaid/jargon bounds, tautology screen, belief/fiction framing, and numeric grounding (stopping `22 / 42` sample rejections at `$0`). These word rules are narrow keyword heuristics: the goldfish and entanglement-jargon strings were removed, while sparkler-like dare patterns remain, and the verifier carries the real semantic checks. Split by wording, the rules caught `3 / 4` verbatim assignment examples but only `2 / 8` paraphrases, so the probe's `12 / 12` is the pipeline's result, not the rule layer's.
+3. **Two-Stage Verification Funnel (`$0.4034 / 1,000` Kept on Samples, `$0.3109 / 1,000` on Benchmark)**:
+   - **Cost basis**: both runs executed on `$0`-billing free tiers; every figure is imputed from published paid rates (`src/config.py`). The sample mean hides an `11.6x` per-topic spread (`cow` alone costs `$2.9743 / 1,000`, nearly 6x the cap), and the cap breaks below `5.08` kept facts per topic against this sample's `6.3` - so `$0.50` is met on these 10 topics, not established at 1M-topic scale.
+   - **Stage A (`$0` Deterministic Rules)**: Enforces `len <= 140`, single sentence, subject/sense presence, bare-singular grammar guard, hedge preservation (`may`, `prefer`, `possibly`, `suggests`, `unclear`), child-safety/dare regexes, Flesch-Kincaid/jargon bounds, tautology screen, belief/fiction framing, and numeric grounding (stopping a third of sample rejections at `$0`). These word rules are narrow keyword heuristics: the goldfish and entanglement-jargon strings were removed, while sparkler-like dare patterns remain, and the verifier carries the real semantic checks. Split by wording, the rules caught `3 / 4` verbatim assignment examples but only `2 / 8` paraphrases, so the probe's `12 / 12` is the pipeline's result, not the rule layer's.
    - **Stage B (`openai/gpt-oss-120b`, `temperature=0.0`, `low` reasoning)**: Audits survivors in chunks of up to `7` (`max_output_tokens=3200`), retrying any missing index and failing closed (`verifier_incomplete`) if still omitted. Passing facts beyond `max_kept=10` are recorded as rejected (`over_topic_cap`).
    - **Check #7 (`New`)**: Local SHA-256 hash, same-snippet/same-number check, lemma/trigram Jaccard, and int8 `BAAI/bge-small-en-v1.5` ONNX cosine (`>= 0.86`), with switchable `dedupe_scope` (`catalogue` vs `batch_only`).
 
