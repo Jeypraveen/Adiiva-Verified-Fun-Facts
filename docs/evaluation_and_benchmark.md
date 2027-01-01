@@ -221,6 +221,10 @@ entirely on the removed defects listed above, not on any agreement percentage.
      not every film.
    - **L55 and L58** both describe the first Godzilla suit from the same snippet; the `New` check
      passed both.
+   - **L70** *"Ganesha's four arms are common in his statues."* and **L74** *"Ganesha is
+     worshipped by traders and merchants in early inscriptions."* are grammatically garbled:
+     the evidence says *this statue* has four arms, and that Ganesha is *invoked in* early
+     inscriptions, not worshipped "in" them. `clear_on_its_own` passed both.
 
 
 1. **Only `3 of 9` topics serve a six-year-old anything.** `volcanoes`, `the moon`, `Godzilla`,
