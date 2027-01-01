@@ -13,6 +13,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 | [Measured results](#key-measured-highlights) | Cost, judge agreement, latency - every figure reconciles to an artifact |
 | [Try it yourself](#deployed-api--how-reviewers-use-it) | Live URL and copy-paste requests, no key needed |
 | [Run locally](#setup--running-locally) | Install, test, serve |
+| [Run in Docker](#6-run-in-docker-optional) | Build and run the container, verified 1 Jan 2027 |
 | [Design &amp; scale](docs/design_note.md) | 4-page note: architecture diagram, trade-offs, 50M-fact plan |
 | [Evaluation &amp; benchmark](docs/evaluation_and_benchmark.md) | Precision, recall, 4-model comparison, **what does not work yet** |
 | [Known limitations](#current-limitations-summary) | Worst failures stated first, with line numbers |
@@ -172,6 +173,39 @@ python -m scripts.run_evaluation
 
 ---
 
+### 6. Run in Docker (Optional)
+The image was built and run on Docker Desktop (Windows) on 1 Jan 2027: `docker build` took
+`144s` and the container served `GET /healthz` with `200 OK`.
+
+```bash
+docker build -t adiiva .
+docker run --rm -p 8000:8000 --env-file .env adiiva
+```
+
+Verify from a second terminal:
+
+```bash
+curl -s http://localhost:8000/healthz
+```
+
+Notes:
+- **`--env-file .env` is optional, and the fact count differs without it.** With no credentials
+  the container falls back to a local SQLite database, seeds it from `samples/`, and serves
+  normally - so a reviewer with no keys can run it. That instance reports
+  `"backend":"sqlite"` with **`63` active facts**, because `samples/ten_topics.jsonl` is the
+  unedited pipeline output and the **ten recalls were issued against the shared database, not the
+  sample file**. Supplying `.env` with `TURSO_*` set attaches the container to that shared
+  catalogue and reports `"backend":"turso"` with **`53` active facts** - the same as the live
+  service. Both numbers are correct; they answer different questions (what the pipeline produced
+  vs. what is being served today).
+- **If the run fails with `port is already allocated`**, something else on the host holds port
+  `8000`. That is not a problem with the image - remap the host side: `-p 8010:8000`, then check
+  `http://localhost:8010/healthz`.
+- The container runs as a non-root user and declares a `HEALTHCHECK` against `/healthz`, so
+  `docker ps` reports `healthy` once it is serving.
+- The build is slow mostly because `fastembed` and `onnxruntime` are large wheels. They are only
+  needed for the near-duplicate check; no model is downloaded at build time.
+
 ## Production Hardening (Built Into the Service)
 
 | Feature | What it does | Where / proof |
@@ -202,7 +236,7 @@ python -m scripts.run_evaluation
 - **LLM Providers & Models**:
   → **Groq (`api.groq.com`)**: `openai/gpt-oss-20b` (generator + solo benchmark), `openai/gpt-oss-120b` (verifier), `qwen/qwen3.8-27b` (benchmark).
   → **Google AI Studio / Gemini Developer API (`generativelanguage.googleapis.com`)**: `gemini-3.5-flash-lite` (secondary-provider benchmark), `gemini-3.8-flash` (strictly external evaluation judge, never used inside the pipeline).
-- **Hosting & CI**: **Render** (Free Web Service in `virginia` / `us-east`) + **GitHub Actions** CI + **Docker** (optional local).
+- **Hosting & CI**: **Render** (Free Web Service in `virginia` / `us-east`) + **GitHub Actions** CI + **Docker** (optional local, verified).
 - **AI Coding Assistant**: **Google Antigravity** was used across PDF forensic inspection, implementation, test authoring, and documentation under author direction and overrides; see [AI_USAGE.md](AI_USAGE.md).
 
 ---
