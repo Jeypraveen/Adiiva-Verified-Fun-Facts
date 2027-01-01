@@ -221,6 +221,17 @@ entirely on the removed defects listed above, not on any agreement percentage.
      not every film.
    - **L55 and L58** both describe the first Godzilla suit from the same snippet; the `New` check
      passed both.
+   - **Five of these are recalled on the live service** by
+     [../scripts/recall_external_review_flagged.py](../scripts/recall_external_review_flagged.py)
+     (L48, L15, L29, L56 and one of the L55/L58 pair), each with a reason beginning
+     `"external review:"` so the audit trail records that a human reviewer found them and **not**
+     that the pipeline did. `samples/ten_topics.jsonl` is unchanged and still shows all of them as
+     `kept` with `7/7` passing - that is what the pipeline actually decided, and editing it would
+     be the hand-labelling the brief forbids. The recall path is the catalogue's documented answer
+     to "a fact turns out to be wrong"; leaving a demonstrably false sentence in front of a
+     six-year-old to preserve a tidier story about process would be the wrong trade.
+   - **L70 and L74 are NOT recalled**: they are garbled rather than false, and recall is for
+     wrongness. They stay disclosed and served.
    - **L70** *"Ganesha's four arms are common in his statues."* and **L74** *"Ganesha is
      worshipped by traders and merchants in early inscriptions."* are grammatically garbled:
      the evidence says *this statue* has four arms, and that Ganesha is *invoked in* early
