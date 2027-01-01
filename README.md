@@ -64,6 +64,11 @@ Three of these five were flagged by the judge, all on `fun` - which matches the 
 
 - **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts
 - **Deployed Base URL**: https://adiiva-verified-fun-facts.onrender.com *(OpenAPI interactive docs: https://adiiva-verified-fun-facts.onrender.com/docs)*
+> **Windows PowerShell users**: run **`curl.exe`**, not `curl`. Bare `curl` is an alias for
+> `Invoke-WebRequest` and rejects `-s` / `-X`. Also replace the trailing `\` line-continuations
+> below with PowerShell's backtick character, or put each command on one line. Every example works
+> unchanged in `bash`, `zsh` and Git Bash.
+
 - **Public Read & Health Endpoints (No API Key, Zero LLM Calls)**:
   - `GET https://adiiva-verified-fun-facts.onrender.com/healthz` - Public health and active-catalogue summary (`status`, `backend`, `topics`, `active_facts`, `queued_misses`).
   - `GET https://adiiva-verified-fun-facts.onrender.com/fetch?topic=octopus&reader_id=reviewer_1&age_band=9-12&strictness=standard&limit=3` - Serves ranked unseen facts from in-RAM matcher + per-topic LRU cache + Turso (`fastembed` and LLMs are never loaded on `/fetch`).
@@ -110,7 +115,8 @@ pip install -r requirements.txt
 ### 2. Configure `.env`
 Copy `.env.example` to `.env` (gitignored):
 ```bash
-cp .env.example .env
+cp .env.example .env              # macOS / Linux (also works in PowerShell)
+copy .env.example .env            # Windows cmd.exe
 ```
 Variables in `.env`:
 - `GROQ_API_KEY`: Required only for live Part 1 generation, server-verified `/catalogue/ingest`, or benchmark calls (**never** used by `GET /fetch` or offline tests).
