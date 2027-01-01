@@ -339,7 +339,20 @@ def fold_accents(text: str) -> str:
     ss). Not added: every topic in this catalogue is English Wikipedia content, so the gap is
     currently unreachable - but it would bite the moment a Nordic or Polish topic is ingested.
     """
-    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+    out: list[str] = []
+    for ch in text:
+        decomposed = unicodedata.normalize("NFKD", ch)
+        base = decomposed[0] if decomposed else ch
+        # Fold ONLY when the base character is ASCII Latin. Stripping combining marks
+        # indiscriminately corrupts scripts where the mark carries the sound: Japanese dakuten
+        # turned the Godzilla katakana into a different word, and the same applies to Cyrillic yo,
+        # Greek tonos and decomposed Hangul. Leaving them untouched makes them miss, which is
+        # recoverable; silently rewriting them to a different word is not.
+        if len(decomposed) > 1 and base.isascii() and base.isalpha():
+            out.append("".join(c for c in decomposed if not unicodedata.combining(c)))
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def normalize_query_term(query: str) -> str:

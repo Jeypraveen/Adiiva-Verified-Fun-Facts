@@ -129,3 +129,75 @@ def test_phase_e_documentation_deliverables_and_page_budget() -> None:
     assert "gemini-3.5-flash-lite" in readme_doc and "gemini-3.8-flash" in readme_doc
     assert "Turso" in readme_doc and "Antigravity" in ai_doc
     assert "4:35" in demo_doc or "5-Minute" in demo_doc
+
+
+def test_published_figures_recompute_from_the_raw_sample_data() -> None:
+    """Cross-artifact check: derive the headline numbers from samples/, not from results/.
+
+    The other integrity tests verify that results/*.json agrees with ITSELF. An independent review
+    falsified the claim that this "verifies rather than restates": cutting every benchmark cost
+    tenfold and setting judge agreement to 100%, consistently, left all 84 tests passing. Internal
+    consistency is trivially forgeable by anyone editing the file.
+
+    This recomputes the published figures from samples/ten_topics.jsonl and its run summary - files
+    produced by a different stage - so a number edited in results/ no longer agrees with the data it
+    claims to summarise.
+    """
+    jsonl = (PROJECT_ROOT / "samples" / "ten_topics.jsonl").read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in jsonl if line.strip()]
+    kept = [r for r in rows if r["decision"] == "kept"]
+    rejected = [r for r in rows if r["decision"] != "kept"]
+    summary = json.loads((PROJECT_ROOT / "samples" / "ten_topics_run_summary.json").read_text(encoding="utf-8"))
+    ev = json.loads((PROJECT_ROOT / "results" / "evaluation_results.json").read_text(encoding="utf-8"))
+
+    # 1. The run summary must describe the JSONL actually committed.
+    assert summary["jsonl_lines"] == len(rows)
+    assert summary["kept_facts"] == len(kept)
+    assert summary["rejected_candidates"] == len(rejected)
+
+    # 2. Cost per 1,000 must recompute from the summary's own token spend and kept count.
+    recomputed_cost = summary["total_paid_equivalent_cost_usd"] / len(kept) * 1000
+    assert abs(recomputed_cost - summary["measured_cost_per_1000_kept_usd"]) < 0.001
+    assert abs(ev["cost_analysis"]["measured_cost_per_1000_kept_usd"] - recomputed_cost) < 0.001
+
+    # 3. Per-topic ledger must sum to the totals it is summarised by.
+    ledger = summary["per_topic_ledger"]
+    assert sum(t["kept_count"] for t in ledger) == len(kept)
+    assert sum(t["rejected_count"] for t in ledger) == len(rejected)
+    assert abs(sum(t["cost_usd"] for t in ledger) - summary["total_paid_equivalent_cost_usd"]) < 1e-6
+
+    # 4. The evaluation's pools must match the sample file, and agreement counts cannot exceed them.
+    pr = ev["precision_and_recall_judge_agreement"]
+    assert pr["kept_pool_size"] == len(kept)
+    assert pr["rejected_pool_total"] == len(rejected)
+    assert pr["kept_true_and_safe_agreed_count"] <= pr["audited_kept_count"]
+    assert pr["kept_all_6_checks_agreed_count"] <= pr["audited_kept_count"]
+
+    # 5. Published rates must equal count/pool, so editing one without the other fails.
+    assert abs(
+        pr["judge_agreement_precision_true_and_safe"]
+        - pr["kept_true_and_safe_agreed_count"] / pr["audited_kept_count"]
+    ) < 0.001
+    assert abs(
+        pr["judge_agreement_precision_all_checks"]
+        - pr["kept_all_6_checks_agreed_count"] / pr["audited_kept_count"]
+    ) < 0.001
+
+    # 6. Anchor the agreement COUNTS to the per-fact records that justify them.
+    #    Without this, setting agreed=69 and the rate to 1.0 together is self-consistent and passes.
+    #    The file also stores every individual disagreement, so a forged headline count now
+    #    contradicts the evidence list it claims to summarise.
+    assert len(pr["kept_true_safe_disagreements"]) == (
+        pr["audited_kept_count"] - pr["kept_true_and_safe_agreed_count"]
+    ), "true/safe agreement count does not match the number of recorded disagreements"
+    assert len(pr["kept_any_check_disagreements"]) == (
+        pr["audited_kept_count"] - pr["kept_all_6_checks_agreed_count"]
+    ), "all-6 agreement count does not match the number of recorded disagreements"
+    assert len(pr["good_facts_thrown_away_examples"]) == pr["good_facts_thrown_away_count_fn"], (
+        "false-negative count does not match the number of recorded examples"
+    )
+
+    # 7. Every kept fact must still satisfy the structural guarantees the README advertises.
+    assert all(len(r["fact_text"]) <= 140 for r in rows)
+    assert all(r["evidence"] for r in kept)
+    assert all(not r["rejection_reasons"] == [] for r in rejected)
