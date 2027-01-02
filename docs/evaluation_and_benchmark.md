@@ -40,7 +40,7 @@ Across the 10 sample topics in [../samples/ten_topics.jsonl](../samples/ten_topi
 ### 1.2 Cost per 1,000 Kept Facts & Where the Money Goes
 Across the 10 sample topics (`63` kept, `54` rejected, `76,458` total tokens: `60,752` prompt + `15,706` completion including `9,251` reasoning tokens; `$0.025412` total imputed spend at published Groq paid rates from free-tier runs, including `$0.000190` / `1,082` tokens on `0`-fact thin topic *Pterostichus ebeninus*):
 
-- **Measured All-In Sample Cost**: **`$0.4034` per 1,000 kept facts** (**19.3% under the `$0.50` cap** on this 10-topic sample, ranging from `$0.2561 / 1,000` on `Godzilla` to `$2.9743 / 1,000` on `cow`; breaks `$0.50` below `5.08` kept/topic vs `6.3` observed; `$0.3109 / 1,000` on the pre-regeneration 8-topic benchmark).
+- **Measured All-In Sample Cost**: **`$0.4034` per 1,000 pipeline-kept facts** (**19.3% under the `$0.50` cap** across all `63` pipeline-kept facts, ranging from `$0.2561 / 1,000` on `Godzilla` to `$2.9743 / 1,000` on `cow` and breaking `$0.50` below `5.08` kept/topic vs `6.3` observed; **`$0.5775` per 1,000 surviving served facts** across the `44` facts remaining after `19` post-audit recalls, above `$0.50`; `$0.3109 / 1,000` on the pre-regeneration 8-topic benchmark).
 
 | Pipeline Cost Component (`results/evaluation_results.json`) | Cost per 1,000 Kept Facts (USD) | Share of Total Spend |
 | :--- | ---: | ---: |
