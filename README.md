@@ -13,9 +13,9 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 <br>
 
-[![Deployed URL](https://img.shields.io/badge/🚀_Deployed_URL-0F766E?style=for-the-badge&logo=fastapi&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&nbsp;&nbsp;[![Demo Video](https://img.shields.io/badge/▶_Demo_Video-1FA463?style=for-the-badge&logo=googledrive&logoColor=white)](#demo-video)&nbsp;&nbsp;[![Design Note](https://img.shields.io/badge/📄_Design_Note-1E3A5F?style=for-the-badge&logo=github&logoColor=white)](docs/design_note.md)&nbsp;&nbsp;[![10-Topic Sample JSONL](https://img.shields.io/badge/🗂_10--Topic_JSONL-334155?style=for-the-badge&logo=json&logoColor=white)](samples/ten_topics.jsonl)
+[![Live Deployed API](https://img.shields.io/badge/Live_Deployed_API-0F766E?style=for-the-badge&logo=render&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&nbsp;&nbsp;[![Watch Demo Video](https://img.shields.io/badge/▶_Watch_Demo_Video-1FA463?style=for-the-badge)](#demo-video)&nbsp;&nbsp;[![Design Note](https://img.shields.io/badge/Design_Note_(4_Pages)-1E3A5F?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/design_note.md)&nbsp;&nbsp;[![10-Topic Samples JSONL](https://img.shields.io/badge/10--Topic_Samples_(JSONL)-334155?style=for-the-badge&logo=files&logoColor=white)](samples/ten_topics.jsonl)
 
-[![Measured Evaluation](https://img.shields.io/badge/📊_Measured_Evaluation-1D4ED8?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation)&nbsp;&nbsp;[![Benchmark Results](https://img.shields.io/badge/⚖_Benchmark_Results-4338CA?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md#2-deliverable-7---part-3-multi-model-benchmark-results)&nbsp;&nbsp;[![What Does Not Work Yet](https://img.shields.io/badge/⚠_What_Does_Not_Work_Yet-B45309?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md#3-deliverable-8---what-does-not-work-yet--next-steps)&nbsp;&nbsp;[![AI Usage](https://img.shields.io/badge/🤖_AI_Usage-475569?style=for-the-badge&logo=github&logoColor=white)](AI_USAGE.md)
+[![Measured Evaluation](https://img.shields.io/badge/Measured_Evaluation-1D4ED8?style=for-the-badge&logo=googleanalytics&logoColor=white)](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation)&nbsp;&nbsp;[![4-Model Benchmark](https://img.shields.io/badge/4--Model_Benchmark-4338CA?style=for-the-badge&logo=speedtest&logoColor=white)](docs/evaluation_and_benchmark.md#2-deliverable-7---part-3-multi-model-benchmark-results)&nbsp;&nbsp;[![What Does Not Work Yet](https://img.shields.io/badge/⚠_What_Does_Not_Work_Yet-B45309?style=for-the-badge)](docs/evaluation_and_benchmark.md#3-deliverable-8---what-does-not-work-yet--next-steps)&nbsp;&nbsp;[![AI Usage Disclosure](https://img.shields.io/badge/AI_Usage_Disclosure-475569?style=for-the-badge&logo=googlegemini&logoColor=white)](AI_USAGE.md)
 <br>
 
 ---
@@ -133,16 +133,18 @@ The service runs on **Render Free** (`512 MB` RAM) backed by **Turso Free** (`aw
 ### 1. Install Dependencies
 ```bash
 python -m venv .venv
-# Windows PowerShell:
+# Windows PowerShell (if script execution is blocked, run: Set-ExecutionPolicy -Scope Process Bypass):
 .venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
+# Windows cmd.exe: .venv\Scripts\activate.bat
+# macOS / Linux:   source .venv/bin/activate
 
 pip install -r requirements.txt
 ```
 
-### 2. Configure `.env`
-Copy `.env.example` to `.env` (gitignored):
+### 2. Configure `.env` (Optional for Offline Tests & Local Fetch)
+**No `.env` or API key is needed to run `pytest`, start `uvicorn`, or query `GET /fetch` locally**: with no `.env`, the server automatically creates a local `data/catalogue.db` (SQLite WAL) seeded from `samples/ten_topics.jsonl` (`63` unedited pipeline-kept facts, vs `44` active facts on the shared live Turso database where `19` post-audit recalls were applied).
+
+To run live LLM generation or attach to Turso, copy `.env.example` to `.env` (gitignored):
 ```bash
 cp .env.example .env              # macOS / Linux (also works in PowerShell)
 copy .env.example .env            # Windows cmd.exe
@@ -163,12 +165,13 @@ python -m pytest -v
 ### 4. Start the Catalogue & Pipeline API Server
 ```bash
 uvicorn src.api:app --host 0.0.0.0 --port 8000
+# If port 8000 is already in use on your machine, use --port 8010 (http://localhost:8010/healthz)
 ```
 On first boot, if the database is empty, it seeds the verified catalogue from `samples/ten_topics.jsonl` and `samples/wikidata_aliases.json`. Fact seeding is skipped once the catalogue is populated, so `samples/wikidata_aliases.json` is additionally reconciled into `topic_aliases` on **every** boot (`sync_wikidata_aliases`, `INSERT OR IGNORE`, never deletes) - otherwise an alias added after the first deploy would stay correct in the file and inert in the live database.
 
-Example API calls:
+Example API calls (swap `https://adiiva-verified-fun-facts.onrender.com` for `http://localhost:8000` or `http://localhost:8010` when testing your local server):
 ```bash
-# Health & active catalogue stats
+# Health & active catalogue stats (first hit after 15m idle on Render Free may take ~50-60s to wake)
 curl "https://adiiva-verified-fun-facts.onrender.com/healthz"
 
 # Fetch facts (synonym "cow" -> Cattle, best first, atomic per-reader no-repeat)
