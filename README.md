@@ -157,6 +157,7 @@ Variables in `.env`:
 ### 3. Run Offline Tests (90 Tests, No API Keys or Internet Required)
 ```bash
 python -m pytest -v
+# or simply: pytest -v
 ```
 
 ### 4. Start the Catalogue & Pipeline API Server
@@ -206,8 +207,6 @@ python -m scripts.run_benchmark
 python -m scripts.run_evaluation
 ```
 
----
-
 ### 6. Run in Docker (Optional)
 The image was built and run on Docker Desktop (Windows) on 1 Jan 2027: `docker build` took
 `144s` and the container served `GET /healthz` with `200 OK`.
@@ -248,6 +247,8 @@ Notes:
   near-duplicate check (`LazyEmbedder`, `src/checks.py`). A container that only serves reads
   never fetches it, and `try_embed` degrades to the non-embedding dedupe path if it is
   unavailable - so the image runs with no network access beyond the database.
+
+---
 
 ## Production Hardening (Built Into the Service)
 
@@ -295,7 +296,7 @@ Notes:
 See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) for full details:
 
 **Worst first, so it is not buried:**
-- **There is no topic-level safety gate, and this is the gap I consider most serious.** Safety is judged on generated fact text only; nothing inspects the requested topic before Wikipedia is retrieved. Ten plausible Wikipedia-derived sentences for topics children do type (`Holocaust`, `Hiroshima`, `guillotine`, `Jack the Ripper`, `slavery`...) were run through the deterministic checks: **it stopped `0 / 10`**. The safety lexicon covers sexual content, drugs and self-harm, and contains no term for killing, genocide or execution. The ten sample topics are all benign, so nothing in this evaluation measures the case that matters most. Plan in [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.0b.
+- **There is no topic-level safety gate, and this is the gap I consider most serious.** Safety is judged on generated fact text only; nothing inspects the requested topic before Wikipedia is retrieved. Ten plausible Wikipedia-derived sentences for topics children do type (`Holocaust`, `Hiroshima`, `guillotine`, `Jack the Ripper`, `slavery`...) were run through the deterministic checks: **it stopped `0 / 10`**. The safety lexicon covers sexual content, drugs and self-harm, and contains no term for killing, genocide or execution. The ten sample topics are all benign, so nothing in this evaluation measures the case that matters most. Plan in [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.3.
 - **The catalogue was regenerated on 1 Jan 2027 after four independent reviews**, using age-banded
   generator prompts and a deterministic reading-age floor. Everything below describes the regenerated
   set (`63` kept facts); every figure in this README was re-measured against it, and the previous set
