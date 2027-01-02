@@ -41,16 +41,24 @@ flowchart LR
 ## 2. Part 1 Design Choices: Generate and Verify
 
 1. **Evidence-First Full-Article Retrieval**:
-   - Querying Wikidata (`wbsearchentities`, `wbgetentities`) and full plain-text English Wikipedia articles (`lastrevid` pinned) *before* generation restricts candidates to numbered snippets (`1..3` cited IDs per fact), each carrying its `[Section Heading]` and preceding sentence so local scope is preserved.
-   - **Thin topics & security**: Obscure topics (*Pterostichus ebeninus*, 1 Wikidata line) return `0` candidates (`$0.00019` spent) without padding. Wiki text is sanitized (`<`/`>` neutralized) and fenced inside `<untrusted_evidence_data>` as inert data.
+
+   → Querying Wikidata (`wbsearchentities`, `wbgetentities`) and full plain-text English Wikipedia articles (`lastrevid` pinned) *before* generation restricts candidates to numbered snippets (`1..3` cited IDs per fact), each carrying its `[Section Heading]` and preceding sentence so local scope is preserved.
+
+   → **Thin topics & security**: Obscure topics (*Pterostichus ebeninus*, 1 Wikidata line) return `0` candidates (`$0.00019` spent) without padding. Wiki text is sanitized (`<`/`>` neutralized) and fenced inside `<untrusted_evidence_data>` as inert data.
 2. **Word-Boundary Hard-Topic Framing**:
-   - **Ambiguity (`Mercury`)**: Disambiguation pages split into up to 3 top senses (`planet`, `element`, `mythology`); each fact must name its sense explicitly or fail `clear_on_its_own`.
-   - **Fiction (`Godzilla`), Religion (`Ganesha`) & Living People (`Lionel Messi`)**: Wikidata claims (`P31`, `P570`) and word-boundary regexes require film/story framing for fiction, believer attribution for supernatural claims, and objective dated facts without politics or gossip for living people.
+
+   → **Ambiguity (`Mercury`)**: Disambiguation pages split into up to 3 top senses (`planet`, `element`, `mythology`); each fact must name its sense explicitly or fail `clear_on_its_own`.
+
+   → **Fiction (`Godzilla`), Religion (`Ganesha`) & Living People (`Lionel Messi`)**: Wikidata claims (`P31`, `P570`) and word-boundary regexes require film/story framing for fiction, believer attribution for supernatural claims, and objective dated facts without politics or gossip for living people.
 3. **Two-Stage Verification Funnel (`$0.4034 / 1,000` Kept on Samples, `$0.3109 / 1,000` on Benchmark)**:
-   - **Cost basis**: both runs executed on `$0`-billing free tiers; every figure is imputed from published paid rates (`src/config.py`). The `$0.4034` sample mean (`$0.5775 / 1,000` over the `44` surviving facts after `19` post-audit recalls, above `$0.50`) hides an `11.6x` per-topic spread (`cow` alone costs `$2.9743 / 1,000`, nearly 6x the cap), and the cap breaks below `5.08` kept facts/topic against `6.3` observed (`7.0` over the 9 non-thin topics) - so `$0.50` is met on `63` pipeline-kept facts, not on surviving facts or at 1M-topic scale.
-   - **Stage A (`$0` Deterministic Rules)**: Enforces `len <= 140`, single sentence, subject/sense presence, grammar and hedge preservation, child-safety/dare regexes, Flesch-Kincaid/jargon bounds, tautology screen, belief/fiction framing, and numeric grounding (`18 / 54` sample rejections stopped at `$0`). These are narrow keyword heuristics (goldfish and entanglement strings were removed while sparkler-like dare patterns remain), catching `3 / 4` verbatim assignment examples vs `2 / 8` paraphrases.
-   - **Stage B (`openai/gpt-oss-120b`, `temperature=0.0`, `low` reasoning)**: Audits survivors in chunks of `<= 7` (`max_output_tokens=3200`), retrying missing indices and failing closed (`verifier_incomplete`). Passing facts beyond `max_kept=10` record `over_topic_cap`.
-   - **Check #7 (`New`)**: SHA-256 hash, same-snippet/same-number check, lemma/trigram Jaccard, and int8 `BAAI/bge-small-en-v1.5` ONNX cosine (`>= 0.86`), with switchable `dedupe_scope`.
+
+   → **Cost basis**: both runs executed on `$0`-billing free tiers; every figure is imputed from published paid rates (`src/config.py`). The `$0.4034` sample mean (`$0.5775 / 1,000` over the `44` surviving facts after `19` post-audit recalls, above `$0.50`) hides an `11.6x` per-topic spread (`cow` alone costs `$2.9743 / 1,000`, nearly 6x the cap), and the cap breaks below `5.08` kept facts/topic against `6.3` observed (`7.0` over the 9 non-thin topics) - so `$0.50` is met on `63` pipeline-kept facts, not on surviving facts or at 1M-topic scale.
+
+   → **Stage A (`$0` Deterministic Rules)**: Enforces `len <= 140`, single sentence, subject/sense presence, grammar and hedge preservation, child-safety/dare regexes, Flesch-Kincaid/jargon bounds, tautology screen, belief/fiction framing, and numeric grounding (`18 / 54` sample rejections stopped at `$0`). These are narrow keyword heuristics (goldfish and entanglement strings were removed while sparkler-like dare patterns remain), catching `3 / 4` verbatim assignment examples vs `2 / 8` paraphrases.
+
+   → **Stage B (`openai/gpt-oss-120b`, `temperature=0.0`, `low` reasoning)**: Audits survivors in chunks of `<= 7` (`max_output_tokens=3200`), retrying missing indices and failing closed (`verifier_incomplete`). Passing facts beyond `max_kept=10` record `over_topic_cap`.
+
+   → **Check #7 (`New`)**: SHA-256 hash, same-snippet/same-number check, lemma/trigram Jaccard, and int8 `BAAI/bge-small-en-v1.5` ONNX cosine (`>= 0.86`), with switchable `dedupe_scope`.
 
 ---
 

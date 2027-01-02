@@ -17,8 +17,10 @@ Across the 10 sample topics in [../samples/ten_topics.jsonl](../samples/ten_topi
 | **Near-Duplicates Excluded From Content-Recall Pool (`New`)** | **4** | `54` total rejections minus `4` `new`-only duplicates = `50` content rejections |
 
 - **`fun_score` Distribution vs. External Judge (`63` kept facts)**:
-  - Kept facts scored `fun_score = 3` (`42` facts): judge passed `fun` on **`18 / 42` (`42.86%`)** and failed `24`.
-  - Kept facts scored `fun_score = 4` (`21` facts): judge passed `fun` on **`12 / 21` (`57.14%`)** and failed `9`.
+
+  → Kept facts scored `fun_score = 3` (`42` facts): judge passed `fun` on **`18 / 42` (`42.86%`)** and failed `24`.
+
+  → Kept facts scored `fun_score = 4` (`21` facts): judge passed `fun` on **`12 / 21` (`57.14%`)** and failed `9`.
 
 #### All 5 Kept Facts Where `gemini-3.8-flash` Disagreed on True or Safe (`5 / 63 = 7.94%`, All 5 Recalled Live)
 1. `octopus` (`L6`): *"Octopuses have only one testis or ovary, not two."* - Failed `safe`: reproductive anatomy terms unsuitable for ages 6-12 despite pipeline `strict` (`min_age=8`).
@@ -75,8 +77,10 @@ Tested via two fresh live uncached passes (`Run A` vs `Run B`) on `Godzilla`, `o
 Measured separately on a `>60s` large local catalogue and on the live Render + Turso service ([../results/load_test_results.json](../results/load_test_results.json)). **Caveats**: these timings predate both the 1 Jan `63`-fact regeneration (the local DB seeded the earlier `69` verified facts + `25,000` synthetic facts) and narrowing the per-fetch `reader_seen` read to candidate `fact_id`s, and the `2,500`-request async probe queried `1` of the `500` synthetic topics (`synth_topic_0001`) alongside the seeded sample topics rather than randomising across all `500`.
 
 1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL (**`2,000 RPS` was not reached**):
-   - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**.
-   - **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server handler `p99 = 34.941 ms` was measured at **`381.1 RPS`**, while the same probe's **client-side** HTTP round-trip was `p50 = 86.647 ms`, `p95 = 379.907 ms`, **`p99 = 585.144 ms`** (queueing outside the handler timer):
+
+   → **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**.
+
+   → **2,500-Request Concurrent Async Server-Latency Probe (`concurrency=50`, `0` errors, `381.1 RPS`)**: Server handler `p99 = 34.941 ms` was measured at **`381.1 RPS`**, while the same probe's **client-side** HTTP round-trip was `p50 = 86.647 ms`, `p95 = 379.907 ms`, **`p99 = 585.144 ms`** (queueing outside the handler timer):
 
 | Local `25,069`-Fact Query Category | Requests | Server `p50` | Server `p95` | Server `p99` | `< 50 ms` Handler Target |
 | :--- | ---: | ---: | ---: | ---: | :---: |
@@ -87,8 +91,10 @@ Measured separately on a `>60s` large local catalogue and on the live Render + T
 | Unknown-Topic Queued Misses (`topic_miss_queue` write) | `250` | 0.081 ms | 1.857 ms | 29.341 ms | PASS |
 
 2. **Live Deployed URL Light Probe (`https://adiiva-verified-fun-facts.onrender.com`, Render Free Virginia + Turso Cloud SQLite over HTTP/2, `30` warm requests, `0` errors)**:
-   - **Server-measured handler latency**: **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (with only `30` requests `p99` equals the maximum; ad-hoc free-tier requests can spike above `50 ms` on cold/contended Turso round-trips).
-   - **Client HTTPS round-trip (WAN transit to US-East)**: `p50 = 323.687 ms`, `p95 = 448.860 ms`, `p99 = 844.930 ms`.
+
+   → **Server-measured handler latency**: **`p50 = 21.272 ms`, `p95 = 39.326 ms`, `p99 = 44.849 ms`, `max = 44.849 ms`** (with only `30` requests `p99` equals the maximum; ad-hoc free-tier requests can spike above `50 ms` on cold/contended Turso round-trips).
+
+   → **Client HTTPS round-trip (WAN transit to US-East)**: `p50 = 323.687 ms`, `p95 = 448.860 ms`, `p99 = 844.930 ms`.
 
 ---
 
@@ -154,33 +160,55 @@ On 1 Jan 2027 the 10-topic sample catalogue was regenerated with age-banded prom
 
 ### 3.2 False, Garbled or Overstated Facts That Passed `7/7` Pipeline Checks
 1. **`14` kept facts caught by human reviews (NOT by the pipeline or automated judge) and recalled live**:
-   - All `14` passed `7/7` pipeline checks in `samples/ten_topics.jsonl` and are recalled on the live service via [../scripts/recall_external_review_flagged.py](../scripts/recall_external_review_flagged.py) (`reason = "external review: ..."`), alongside the `5` automated-judge recalls (`L6, L19, L67, L76, L110`), leaving **`44` active facts served**:
-   - **Invented/reversed physics (`L2`)**: *"Octopuses can swim fast by shooting water backward."* (`S22` says backward swimming by jet propulsion; water is shot forward).
-   - **False conflation (`L15`)**: *"Volcanoes on the Moon look like dark plains called maria..."* (`S12` truncated at `"However"`, conflating lava plains with volcanoes).
-   - **Broken tense / dropped time scope (`L29, L46, L57, L73`)**: `L29` (*"is about 40% farther... in five billion years"* for *"will orbit"*), `L46` (*"Mercury has a festival... on May 15"* for ancient *"did have"*), `L57` (*"created by composer Akira Ifukube, who thought a reptile should not roar"*, dropping *"When Ifukube first joined"*), `L73` (*"appears on Indonesian banknotes from 1998 to 2008"*, dropping *"no longer in circulation"*).
-   - **Dropped hedges or unsupported qualifiers (`L48, L56, L68`)**: `L48` (*"first found in Egyptian tombs"*, `"first"` unsupported), `L56` (*"changes in each film"* for *"other incarnations"*), `L68` (*"starts in late August or early September"*, dropping *"typically"*).
-   - **Garbled phrasing, outdated counts & near-duplicates (`L33, L55, L59, L70, L74`)**: `L33` (*"moving from 356,400 km to 406,700 km"*, overlapping `L30`), `L55` (duplicate first-suit fact with `L58`), `L59` (outdated `"33 Japanese films"` list), `L70` (*"Ganesha's four arms are common in his statues"*), `L74` (*"worshipped by traders and merchants in early inscriptions"*).
-   - *Next step*: Decompose verification into explicit atomic sub-checks (tense fidelity, qualifier/hedge preservation, temporal anchor, and pronoun/referent resolution) benchmarked against a held-out set of perturbed quotes.
+
+   → All `14` passed `7/7` pipeline checks in `samples/ten_topics.jsonl` and are recalled on the live service via [../scripts/recall_external_review_flagged.py](../scripts/recall_external_review_flagged.py) (`reason = "external review: ..."`), alongside the `5` automated-judge recalls (`L6, L19, L67, L76, L110`), leaving **`44` active facts served**:
+
+   → **Invented/reversed physics (`L2`)**: *"Octopuses can swim fast by shooting water backward."* (`S22` says backward swimming by jet propulsion; water is shot forward).
+
+   → **False conflation (`L15`)**: *"Volcanoes on the Moon look like dark plains called maria..."* (`S12` truncated at `"However"`, conflating lava plains with volcanoes).
+
+   → **Broken tense / dropped time scope (`L29, L46, L57, L73`)**: `L29` (*"is about 40% farther... in five billion years"* for *"will orbit"*), `L46` (*"Mercury has a festival... on May 15"* for ancient *"did have"*), `L57` (*"created by composer Akira Ifukube, who thought a reptile should not roar"*, dropping *"When Ifukube first joined"*), `L73` (*"appears on Indonesian banknotes from 1998 to 2008"*, dropping *"no longer in circulation"*).
+
+   → **Dropped hedges or unsupported qualifiers (`L48, L56, L68`)**: `L48` (*"first found in Egyptian tombs"*, `"first"` unsupported), `L56` (*"changes in each film"* for *"other incarnations"*), `L68` (*"starts in late August or early September"*, dropping *"typically"*).
+
+   → **Garbled phrasing, outdated counts & near-duplicates (`L33, L55, L59, L70, L74`)**: `L33` (*"moving from 356,400 km to 406,700 km"*, overlapping `L30`), `L55` (duplicate first-suit fact with `L58`), `L59` (outdated `"33 Japanese films"` list), `L70` (*"Ganesha's four arms are common in his statues"*), `L74` (*"worshipped by traders and merchants in early inscriptions"*).
+
+   → *Next step*: Decompose verification into explicit atomic sub-checks (tense fidelity, qualifier/hedge preservation, temporal anchor, and pronoun/referent resolution) benchmarked against a held-out set of perturbed quotes.
 2. **Mildly overstated, overlapping, or dry facts still among the `44` served facts**:
-   - **Mild extrapolations (`L4, L5, L47`)**: `L4` adds *"and have no bones"* to `"soft-bodied"` (`S1`); `L5` adds *"on the ocean floor"* to `"slow crawling"` (`S15`); `L47` paraphrases `"standard temperature and pressure"` (`S3`) as *"room temperature"*.
-   - **Remaining overlap, technical vocabulary & definitions**: `L108` and `L112` both cover Messi's youth years at Newell's Old Boys; `L14` (`cryptodome`), `L27` (`light-seconds`), `L32` (`differentiated body`), `L75` (`Purāṇas`, `Buddhist Tantras`), and `L83` (`pyrotechnic stars`) use dense terms; `L26` (Moon is Earth's satellite) and `L81-L82` (firework sounds) are basic definitions (`fun_score >= 3` remains too permissive).
-   - *Next step*: Raise the keep floor to `fun_score >= 4` and lower the `New` cosine threshold from `0.86` to `0.80` with shared-entity overlap detection.
+
+   → **Mild extrapolations (`L4, L5, L47`)**: `L4` adds *"and have no bones"* to `"soft-bodied"` (`S1`); `L5` adds *"on the ocean floor"* to `"slow crawling"` (`S15`); `L47` paraphrases `"standard temperature and pressure"` (`S3`) as *"room temperature"*.
+
+   → **Remaining overlap, technical vocabulary & definitions**: `L108` and `L112` both cover Messi's youth years at Newell's Old Boys; `L14` (`cryptodome`), `L27` (`light-seconds`), `L32` (`differentiated body`), `L75` (`Purāṇas`, `Buddhist Tantras`), and `L83` (`pyrotechnic stars`) use dense terms; `L26` (Moon is Earth's satellite) and `L81-L82` (firework sounds) are basic definitions (`fun_score >= 3` remains too permissive).
+
+   → *Next step*: Raise the keep floor to `fun_score >= 4` and lower the `New` cosine threshold from `0.86` to `0.80` with shared-entity overlap detection.
 
 ### 3.3 Safety, Filtering, Matching, and Operational Gaps
 1. **No Topic-Level Safety Admission Gate (`0 / 10` Deterministic Catches on Sensitive Topics)**:
-   - Safety checks inspect generated sentences only; nothing screens the requested topic before Wikipedia retrieval. Ten Wikipedia-derived sentences on topics children type (`Holocaust`, `Hiroshima`, `guillotine`, `Jack the Ripper`, `slavery`, `Titanic`...) ran through `src/checks.py`: **`0 / 10` were stopped** because `UNSAFE_EXPLICIT_RE` lacks mass-casualty, execution, and atrocity categories.
-   - *Next step*: Add a `$0` pre-retrieval Wikidata `P31`/`P279` topic admission gate (blocking atrocity, execution, and serial-crime classes), introduce a `needs_context` safety tier gated by age band, and evaluate on a 100-topic red-team set.
+
+   → Safety checks inspect generated sentences only; nothing screens the requested topic before Wikipedia retrieval. Ten Wikipedia-derived sentences on topics children type (`Holocaust`, `Hiroshima`, `guillotine`, `Jack the Ripper`, `slavery`, `Titanic`...) ran through `src/checks.py`: **`0 / 10` were stopped** because `UNSAFE_EXPLICIT_RE` lacks mass-casualty, execution, and atrocity categories.
+
+   → *Next step*: Add a `$0` pre-retrieval Wikidata `P31`/`P279` topic admission gate (blocking atrocity, execution, and serial-crime classes), introduce a `needs_context` safety tier gated by age band, and evaluate on a 100-topic red-team set.
 2. **`strictness` Filter Is Currently a No-Op on the Seeded Set (`63 / 63` Labelled `strict`)**:
-   - Although `/fetch` filters `strict` vs `standard` in code, `gpt-oss-120b` labelled all `63` kept sample facts `strict` (including volcano lava and firework gunpowder facts that the prompt told it to mark `standard`).
-   - *Next step*: Add deterministic keyword downgrades (`strict -> standard`) whenever hazardous nouns (`lava`, `eruption`, `gunpowder`, `explosive`, `poison`, `venom`, `bomb`) appear.
+
+   → Although `/fetch` filters `strict` vs `standard` in code, `gpt-oss-120b` labelled all `63` kept sample facts `strict` (including volcano lava and firework gunpowder facts that the prompt told it to mark `standard`).
+
+   → *Next step*: Add deterministic keyword downgrades (`strict -> standard`) whenever hazardous nouns (`lava`, `eruption`, `gunpowder`, `explosive`, `poison`, `venom`, `bomb`) appear.
 3. **Age-6 Coverage Gap (`3 / 9` Topics Serve `age=6`)**:
-   - `volcanoes`, `the moon`, `Godzilla`, `fireworks`, `cow`, and `Lionel Messi` return `filtered_out` at `age=6` (`8` active facts across `octopus`, `Mercury`, and `Ganesha` have `min_age = 6`).
-   - *Next step*: Generate a dedicated 6-to-8 simple-vocabulary pass per topic and validate against primary-grade word lists.
+
+   → `volcanoes`, `the moon`, `Godzilla`, `fireworks`, `cow`, and `Lionel Messi` return `filtered_out` at `age=6` (`8` active facts across `octopus`, `Mercury`, and `Ganesha` have `min_age = 6`).
+
+   → *Next step*: Generate a dedicated 6-to-8 simple-vocabulary pass per topic and validate against primary-grade word lists.
 4. **Matcher False Hits, Everyday-Name Misses & NFKD Limits**:
-   - Fuzzy SymSpell falsely maps English words `'moan'` and `'mon'` to `Moon` and `'messy'` to `Lionel Messi`, while `'lord ganesha'`, `'luna'`, `'ox'`, `'calf'`, and `'firecrackers'` miss. NFKD folding drops non-decomposable letters (`Ł`, `ø`, `ß`), and irregular singularization indexes stored aliases (`x men -> x man`).
-   - *Next step*: Expand `english_common_words.txt` (including `'moan'`, `'messy'`), strip honorific prefixes (`lord`, `saint`, `mount`), auto-traverse 1-hop Wikidata `P31`/`P279` child aliases, and add an explicit Latin transliteration table.
+
+   → Fuzzy SymSpell falsely maps English words `'moan'` and `'mon'` to `Moon` and `'messy'` to `Lionel Messi`, while `'lord ganesha'`, `'luna'`, `'ox'`, `'calf'`, and `'firecrackers'` miss. NFKD folding drops non-decomposable letters (`Ł`, `ø`, `ß`), and irregular singularization indexes stored aliases (`x men -> x man`).
+
+   → *Next step*: Expand `english_common_words.txt` (including `'moan'`, `'messy'`), strip honorific prefixes (`lord`, `saint`, `mount`), auto-traverse 1-hop Wikidata `P31`/`P279` child aliases, and add an explicit Latin transliteration table.
 5. **Serving, Locking, Reproducibility & Rule-Heuristic Limits**:
-   - `GET /fetch` is public, unauthenticated, and writes `reader_seen` and `topic_miss_queue` (which has no background consumer yet; field renamed `miss_recorded`), allowing reader-history exhaustion or queue spam.
-   - `/fetch` breaks `fun_score` ties by hash-based `fact_id` rather than pipeline rank, and semantic paraphrase deduplication (`New`) compares candidates only within the target topic (exact normalised SHA-256 hash is global across topics, so a cross-topic rewording under a different topic can still be ingested).
-   - `Catalogue._get_l1` rebuilds `TopicMatcher` under a global lock every `60s` TTL (fine at `11` topics, blocking at `1M` topics without background atomic pointer swap / shared `mmap` index).
-   - Keyword rules in `src/checks.py` (religious neutrality bypassable by `"Hindus aside, Ganesha removes obstacles"` or `"clears obstacles"`, sparkler dare regex, tautology regex) are narrow heuristics (`3/4` verbatim vs `2/8` paraphrase catches), and `requirements.txt` uses `>=` lower bounds with `pytest`/`locust` included in the container image.
+
+   → `GET /fetch` is public, unauthenticated, and writes `reader_seen` and `topic_miss_queue` (which has no background consumer yet; field renamed `miss_recorded`), allowing reader-history exhaustion or queue spam.
+
+   → `/fetch` breaks `fun_score` ties by hash-based `fact_id` rather than pipeline rank, and semantic paraphrase deduplication (`New`) compares candidates only within the target topic (exact normalised SHA-256 hash is global across topics, so a cross-topic rewording under a different topic can still be ingested).
+
+   → `Catalogue._get_l1` rebuilds `TopicMatcher` under a global lock every `60s` TTL (fine at `11` topics, blocking at `1M` topics without background atomic pointer swap / shared `mmap` index).
+
+   → Keyword rules in `src/checks.py` (religious neutrality bypassable by `"Hindus aside, Ganesha removes obstacles"` or `"clears obstacles"`, sparkler dare regex, tautology regex) are narrow heuristics (`3/4` verbatim vs `2/8` paraphrase catches), and `requirements.txt` uses `>=` lower bounds with `pytest`/`locust` included in the container image.

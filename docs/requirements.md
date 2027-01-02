@@ -41,8 +41,10 @@ Topics include hard cases:
 - **Goal**: Given a topic, return **up to 10 facts** that pass every check, **ordered best first**.
 - **Input**: A topic as a person would type it (e.g., `"octopus"`, `"volcanoes"`, `"the moon"`, `"Mercury"`, `"godzilla"`).
 - **Output**:
-  - Kept facts, **best first**.
-  - Rejected candidates, **each with its recorded failure reason(s)**.
+
+  → Kept facts, **best first**.
+
+  → Rejected candidates, **each with its recorded failure reason(s)**.
 - **Auditability**: Every kept fact must allow a reviewer to see **why the pipeline believes it is true and safe** (evidence citations and check verdicts) and **what it cost to produce**.
 - **Behavioural Requirements**:
   1. Fewer than 10 good facts $\rightarrow$ return fewer, or none. **Never pad.**
@@ -92,10 +94,14 @@ Build a working small-scale prototype of the catalogue and explain how it scales
 4. **Design note** ($\le 4$ pages) with a diagram of Parts 1 and 2 and reasons for design choices.
 5. **Sample output for 10 topics** as JSON Lines (`.jsonl`), one candidate per line (both kept and rejected), containing everything Part 1 requires.
 6. **Measured (not estimated) evaluation**:
-   - **Precision**: Of kept facts, how many are really true and safe, and how we know.
-   - **Recall**: How many good facts were thrown away.
-   - **Cost per 1,000 kept facts**, and where the money goes.
-   - **Fetch latency under load** on the prototype, and how it was tested.
+
+   → **Precision**: Of kept facts, how many are really true and safe, and how we know.
+
+   → **Recall**: How many good facts were thrown away.
+
+   → **Cost per 1,000 kept facts**, and where the money goes.
+
+   → **Fetch latency under load** on the prototype, and how it was tested.
 7. **Benchmark results**: Models compared, how each did, and which we would use.
 8. **What does not work yet**: Concrete failure cases found and what we would do next.
 

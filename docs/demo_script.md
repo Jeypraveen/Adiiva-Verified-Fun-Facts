@@ -29,9 +29,12 @@
      python -c "import json; lines=[json.loads(l) for l in open('samples/ten_topics.jsonl',encoding='utf-8')]; print(json.dumps(lines[0], indent=2)); print(json.dumps([x for x in lines if x['decision']=='rejected'][0], indent=2))"
      ```
   3. **Highlight**:
-     - Section-scoped evidence quotes (`[Section Heading]`) with pinned Wikipedia `revid` inside `<untrusted_evidence_data>`.
-     - All **7 check verdicts** (`true, safe, fun, fits_the_age, clear_on_its_own, neutral, new`), `min_age`, `safety_level`, `fun_score`, and `allocated_cost_per_kept_usd`.
-     - Explicit failure reasons on rejected candidates (plus `over_topic_cap` when >10 candidates pass).
+
+     → Section-scoped evidence quotes (`[Section Heading]`) with pinned Wikipedia `revid` inside `<untrusted_evidence_data>`.
+
+     → All **7 check verdicts** (`true, safe, fun, fits_the_age, clear_on_its_own, neutral, new`), `min_age`, `safety_level`, `fun_score`, and `allocated_cost_per_kept_usd`.
+
+     → Explicit failure reasons on rejected candidates (plus `over_topic_cap` when >10 candidates pass).
 
 ---
 
@@ -42,25 +45,30 @@
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=cow&reader_id=demo_kid_1&limit=2"
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=cwo&reader_id=demo_kid_1&limit=1"
      ```
-     - Point out: `"cow"` and 1-letter typo `"cwo"` resolve to `Cattle`, facts return **best first** (`fun_score DESC`), **zero facts repeat** for `demo_kid_1` (atomic `INSERT OR IGNORE ... RETURNING` claim in Turso), and `server_latency_ms` stays under `50 ms`.
+
+     → Point out: `"cow"` and 1-letter typo `"cwo"` resolve to `Cattle`, facts return **best first** (`fun_score DESC`), **zero facts repeat** for `demo_kid_1` (atomic `INSERT OR IGNORE ... RETURNING` claim in Turso), and `server_latency_ms` stays under `50 ms`.
   1b. **Everyday Names & Irregular Plurals (optional, ~10s)**:
      ```powershell
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=bull&reader_id=demo_kid_1b&limit=1"
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=octopi&reader_id=demo_kid_1b&limit=1"
      ```
-     - Point out: `"bull"` reaches `Cattle` through the seeded Wikidata alias set (it is an ordinary English word, so the common-word guard sends it straight past fuzzy matching - only an exact alias resolves it), and `"octopi"` reaches `Octopus` through the irregular-plural table (`match_strategy: "stemmed_alias"`), since at `0.714` similarity it sits below the `0.75` typo gate and no suffix rule derives it.
+
+     → Point out: `"bull"` reaches `Cattle` through the seeded Wikidata alias set (it is an ordinary English word, so the common-word guard sends it straight past fuzzy matching - only an exact alias resolves it), and `"octopi"` reaches `Octopus` through the irregular-plural table (`match_strategy: "stemmed_alias"`), since at `0.714` similarity it sits below the `0.75` typo gate and no suffix rule derives it.
   2. **Ambiguous Name + Sense & Age/Strictness Filter (`"Mercury"`)**:
      ```powershell
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=Mercury&sense=planet&age_band=9-12&strictness=strict&reader_id=demo_kid_2"
      ```
-     - Point out `ambiguous: true`, `available_senses: ["element", "mythology", "planet"]`, and sense-filtered planetary facts.
+
+     → Point out `ambiguous: true`, `available_senses: ["element", "mythology", "planet"]`, and sense-filtered planetary facts.
   3. **Non-Blocking Unknown-Topic Miss Path (`"dog"`, Zero LLM Calls)**:
      ```powershell
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=dog&reader_id=demo_kid_2"
      ```
-     - Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`miss_recorded: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
+
+     → Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`miss_recorded: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
   4. **Public Fact Audit & Live Admin Recall (on a CORRECT fact, stated as a demonstration)**:
-     - Pick any currently served fact, show its audit record, recall it live with a reason, then
+
+     → Pick any currently served fact, show its audit record, recall it live with a reason, then
        fetch the topic again with a fresh reader ID to prove it is gone:
      ```powershell
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=octopus&reader_id=demo_pick&limit=1"
@@ -69,10 +77,12 @@
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/fetch?topic=octopus&reader_id=demo_after_recall&limit=5"
      curl.exe -s "https://adiiva-verified-fun-facts.onrender.com/facts/<FACT_ID>/audit"
      ```
-     - **Say on camera that this fact is correct and is being recalled purely to demonstrate the
+
+     → **Say on camera that this fact is correct and is being recalled purely to demonstrate the
        mechanism.** An earlier build left a factually wrong cattle fact serving so it could be
        recalled here; the regenerated catalogue no longer contains it and nothing is held back.
-     - Point out: the fact disappears from `/fetch` immediately, `/audit` shows `status: "recalled"`
+
+     → Point out: the fact disappears from `/fetch` immediately, `/audit` shows `status: "recalled"`
        with the recorded reason persisted in Turso, repeating the call returns `already_recalled: true`,
        and any future ingest citing that recalled evidence is held (`409`).
 
@@ -80,6 +90,9 @@
 
 ## `[3:45 - 4:35]` 4. Benchmark, Evaluation & Honest Failure Modes (50s)
 - **Show** [evaluation_and_benchmark.md](evaluation_and_benchmark.md):
-  - **4-Model Benchmark**: `gpt-oss-20b` solo (`$0.1756/1K`, `94.20%` True+Safe, `43.48%` All-6) achieved statistically indistinguishable judge agreement vs the deployed `20b + 120b` hybrid (`$0.3109/1K`, `93.22%` True+Safe, `42.37%` All-6; Fisher `p = 1.0`) at `43.5%` lower cost, while `qwen/qwen3.8-27b` (`$1.6159/1K`) and `gemini-3.5-flash-lite` (`$0.6957/1K`) exceeded the `$0.50/1K` cap.
-  - **Measured Evaluation**: `92.06%` (`58/63`) True+Safe and `42.86%` (`27/63`) All-6 external `gemini-3.8-flash` judge agreement on a **complete** audit, `64.29%` content recall, `100%` `Run A` vs `Run B` rerun overlap (`90.48%` vs shipped sample), and a `+12.9` point selectivity shift (kept `42.9%` vs rejected `30.0%`, Fisher `p = 0.176`, directional only and not statistically significant).
-  - **What does not work yet**: Say plainly that the 1 Jan regeneration **missed both pre-agreed age targets** (`9` facts at `min_age<=6` vs `10`; `3 of 9` topics serving a six-year-old vs `6`) and was shipped only to remove five earlier-named defects; that `19` of `63` generated facts (`5` automated judge + `14` external human review) had to be recalled on the live service (`44` active facts served); that `strictness` is a no-op (`63/63` labelled `strict`); that `cow` yields `1` fact at `$2.97 / 1,000`; and that nothing inspects a requested topic for safety before generation.
+
+  → **4-Model Benchmark**: `gpt-oss-20b` solo (`$0.1756/1K`, `94.20%` True+Safe, `43.48%` All-6) achieved statistically indistinguishable judge agreement vs the deployed `20b + 120b` hybrid (`$0.3109/1K`, `93.22%` True+Safe, `42.37%` All-6; Fisher `p = 1.0`) at `43.5%` lower cost, while `qwen/qwen3.8-27b` (`$1.6159/1K`) and `gemini-3.5-flash-lite` (`$0.6957/1K`) exceeded the `$0.50/1K` cap.
+
+  → **Measured Evaluation**: `92.06%` (`58/63`) True+Safe and `42.86%` (`27/63`) All-6 external `gemini-3.8-flash` judge agreement on a **complete** audit, `64.29%` content recall, `100%` `Run A` vs `Run B` rerun overlap (`90.48%` vs shipped sample), and a `+12.9` point selectivity shift (kept `42.9%` vs rejected `30.0%`, Fisher `p = 0.176`, directional only and not statistically significant).
+
+  → **What does not work yet**: Say plainly that the 1 Jan regeneration **missed both pre-agreed age targets** (`9` facts at `min_age<=6` vs `10`; `3 of 9` topics serving a six-year-old vs `6`) and was shipped only to remove five earlier-named defects; that `19` of `63` generated facts (`5` automated judge + `14` external human review) had to be recalled on the live service (`44` active facts served); that `strictness` is a no-op (`63/63` labelled `strict`); that `cow` yields `1` fact at `$2.97 / 1,000`; and that nothing inspects a requested topic for safety before generation.
