@@ -1,23 +1,36 @@
 # Verified Fun Facts at Scale
 
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-1E3A5F)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-0F766E)
+![Groq GPT-OSS](https://img.shields.io/badge/Groq-gpt--oss--20b_%2B_120b-1D4ED8)
+![Turso + SQLite WAL](https://img.shields.io/badge/Storage-Turso_%2B_SQLite_WAL-475569)
+![Offline Tests](https://img.shields.io/badge/Offline_Tests-90_Passing-15803D)
+![Docker](https://img.shields.io/badge/Docker-Verified-2563EB)
+
 An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetch service (**Part 2**), and multi-model benchmark & evaluation suite (**Part 3**) generating short standalone fun facts (`<= 140` characters) for readers aged **6 to 12**.
+
+> 💡 **Tip for Reviewers:** To open the live service, demo video, design note, or evaluation write-up in a new tab without losing this page, please **Cmd + Click** (For Mac) or **Ctrl + Click** (For Windows) the buttons below.
+
+<br>
+
+[![Watch Demo Video](https://img.shields.io/badge/▶_Watch_Demo_Video-1FA463?style=for-the-badge&logo=googledrive&logoColor=white)](#demo-video)&emsp;[![Read Design Note](https://img.shields.io/badge/📄_Read_Design_Note-1E3A5F?style=for-the-badge&logo=github&logoColor=white)](docs/design_note.md)&emsp;[![Open Live Deployed API](https://img.shields.io/badge/🚀_Live_Deployed_API-0F766E?style=for-the-badge&logo=fastapi&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&emsp;[![Evaluation & Benchmark](https://img.shields.io/badge/📊_Evaluation_%26_Benchmark-1D4ED8?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md)
+<br>
 
 ---
 
-## Contents
+## Deliverables & Contents
 
-| Section | What's in it |
-| :--- | :--- |
-| [Demo video](#demo-video) | 5-minute walkthrough of the pipeline and the catalogue |
-| [Sample output](#sample-output-first-5-topics-best-ranked-kept-fact-each-unedited) | Five unedited kept facts with evidence and judge verdicts |
-| [Measured results](#key-measured-highlights) | Cost, judge agreement, latency - every figure reconciles to an artifact |
-| [Try it yourself](#deployed-api--how-reviewers-use-it) | Live URL and copy-paste requests, no key needed |
-| [Run locally](#setup--running-locally) | Install, test, serve |
-| [Run in Docker](#6-run-in-docker-optional) | Build and run the container, verified 1 Jan 2027 |
-| [Design &amp; scale](docs/design_note.md) | 4-page note: architecture diagram, trade-offs, 50M-fact plan |
-| [Evaluation &amp; benchmark](docs/evaluation_and_benchmark.md) | Precision, recall, 4-model comparison, **what does not work yet** |
-| [Known limitations](#current-limitations-summary) | Worst failures stated first, with line numbers |
-| [AI usage](AI_USAGE.md) | Where an assistant was used, and what was overridden |
+| Deliverable | Link | What's in it |
+| :--- | :--- | :--- |
+| **1. Runnable Repository** | [Run Locally](#setup--running-locally) · [Run in Docker](#6-run-in-docker-optional) | Clean `venv` + verified Docker image, `90` offline tests (`pytest`, zero API keys needed) |
+| **2. Deployed URL** | [Live API & Reviewer Guide](#deployed-api--how-reviewers-use-it) | Live at https://adiiva-verified-fun-facts.onrender.com (`/fetch`, `/generate`, `/audit`, `/docs`) |
+| **3. Demo Video (`<= 5 min`)** | [Demo Video](#demo-video) · [Walkthrough Script](docs/demo_script.md) | 5-minute walkthrough of Part 1 generate-and-verify and live Part 2 fetches + recall |
+| **4. Design Note (`<= 4 pages`)** | **[Design Note](docs/design_note.md)** | 4-page note: Parts 1 & 2 Mermaid architecture diagram, design choices, 50M-fact scale & monthly cost |
+| **5. 10-Topic Sample Output** | [samples/ten_topics.jsonl](samples/ten_topics.jsonl) · [Sample Preview](#sample-output-first-5-topics-best-ranked-kept-fact-each-unedited) | `117`-line JSONL (`63` kept, `54` rejected) across 10 topics with evidence, 7 checks, reasons & cost |
+| **6. Measured Evaluation** | [Evaluation & Benchmark](docs/evaluation_and_benchmark.md) · [Measured Highlights](#key-measured-highlights) | Precision & recall judge agreement, cost per 1,000 kept facts, and server fetch latency under load |
+| **7. Benchmark Results** | [4-Model Comparison](docs/evaluation_and_benchmark.md#2-deliverable-7---part-3-multi-model-benchmark-results) | `gpt-oss-20b + 120b`, `gpt-oss-20b` solo, `qwen3.8-27b`, and `gemini-3.5-flash-lite` compared |
+| **8. What Does Not Work Yet** | [Known Limitations](#current-limitations-summary) · [Full Failure Analysis](docs/evaluation_and_benchmark.md#3-deliverable-8---what-does-not-work-yet--next-steps) | Worst failure cases stated first (with line numbers & measurements) and next engineering steps |
+| **Stack & AI Use Disclosure** | [Tech & Model Stack](#complete-technology-model-provider--ai-assistant-disclosure) · [AI Usage](AI_USAGE.md) | Every language, framework, database, model, provider, and AI assistant override disclosed |
 
 ---
 
