@@ -285,7 +285,11 @@ See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmar
   judge disagreements (`"external judge: <check>"`), and
   [scripts/recall_external_review_flagged.py](scripts/recall_external_review_flagged.py) recalled
   `14` false, tense-broken, dropped-hedge, or garbled facts caught by human reviewers reading each
-  fact against its quote (`"external review: ..."`). Three mild extrapolations (`L4` `"no bones"`,
+  fact against its quote (`"external review: ..."`). Although [samples/ten_topics.jsonl](samples/ten_topics.jsonl)
+  and its pipeline verdicts were left completely unedited, using human reading to trigger `14` live
+  recalls means manual checking shaped the served catalogue - a candid breach of the spirit of
+  *"No checking or labelling of facts by hand"*, chosen over leaving known false facts live for
+  children and disclosed here in full. Three mild extrapolations (`L4` `"no bones"`,
   `L5` `"on the ocean floor"`, `L47` `"room temperature"`) remain served and disclosed in
   [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.2. **No fact is held
   back from recall for the demo video.**

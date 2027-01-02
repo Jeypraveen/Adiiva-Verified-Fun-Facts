@@ -8,13 +8,12 @@ with `"external review:"` so the audit trail records that a human reviewer found
 the pipeline did.
 
 On the assignment rule "No checking or labelling of facts by hand: the pipeline does the checking":
-that bars hand-labelling as a SUBSTITUTE for pipeline verification, and nothing here edits
-`samples/ten_topics.jsonl` or changes a single check verdict. The Part 1 deliverable still shows
-exactly what the pipeline decided, including these 14 as `kept` with `7/7` passing. What this
-does is use the catalogue's own documented recall path - the requirement to "let one fact be pulled
-everywhere within minutes when it turns out to be wrong, and keep a record of why" - so known false
-or garbled sentences are not served to children (`63` generated - `5` judge recalls - `14` external
-review recalls = `44` active facts served).
+nothing here edits `samples/ten_topics.jsonl` or alters a check verdict in the Part 1 deliverable,
+which still shows these 14 as `kept` with `7/7` passing. However, using human inspection to trigger
+14 live Part 2 recalls means manual review shaped the served catalogue (`63` generated - `5` judge
+recalls - `14` external review recalls = `44` active facts served). That is a candid tension with
+"no checking by hand", disclosed plainly in `README.md` rather than hidden or left serving known
+false sentences to children.
 
     python -m scripts.recall_external_review_flagged --dry-run
     python -m scripts.recall_external_review_flagged

@@ -72,7 +72,7 @@ Tested via two fresh live uncached passes (`Run A` vs `Run B`) on `Godzilla`, `o
 ---
 
 ### 1.4 Fetch Latency Under Load & Test Methodology
-Measured separately on a `>60s` large local catalogue and on the live Render + Turso service ([../results/load_test_results.json](../results/load_test_results.json)). **Caveat**: these timings predate narrowing the per-fetch `reader_seen` read to candidate `fact_id`s and were not re-run afterwards.
+Measured separately on a `>60s` large local catalogue and on the live Render + Turso service ([../results/load_test_results.json](../results/load_test_results.json)). **Caveats**: these timings predate both the 1 Jan `63`-fact regeneration (the local DB seeded the earlier `69` verified facts + `25,000` synthetic facts) and narrowing the per-fetch `reader_seen` read to candidate `fact_id`s, and the `2,500`-request async probe queried `1` of the `500` synthetic topics (`synth_topic_0001`) alongside the seeded sample topics rather than randomising across all `500`.
 
 1. **Local Large-Catalogue `65s` Load Test (`511` topics, `1,128` aliases, `25,069` active facts, `5,000` readers, crossing the `60s` L1 cache TTL)** via [../scripts/run_load_test.py](../scripts/run_load_test.py) and [../scripts/locustfile.py](../scripts/locustfile.py) on single-worker Uvicorn + local SQLite WAL (**`2,000 RPS` was not reached**):
    - **Headless Locust (`50` concurrent users, `65s`, generator on same host)**: **`91,869` requests, `0` failures (`0.00%`), `1,411.7 RPS`**; measured **only client latency (`client p50 = 34.0 ms`, `p95 = 55.0 ms`, `p99 = 95.0 ms`, `max = 210.0 ms`)**.
@@ -181,6 +181,6 @@ On 1 Jan 2027 the 10-topic sample catalogue was regenerated with age-banded prom
    - *Next step*: Expand `english_common_words.txt` (including `'moan'`, `'messy'`), strip honorific prefixes (`lord`, `saint`, `mount`), auto-traverse 1-hop Wikidata `P31`/`P279` child aliases, and add an explicit Latin transliteration table.
 5. **Serving, Locking, Reproducibility & Rule-Heuristic Limits**:
    - `GET /fetch` is public, unauthenticated, and writes `reader_seen` and `topic_miss_queue` (which has no background consumer yet; field renamed `miss_recorded`), allowing reader-history exhaustion or queue spam.
-   - `/fetch` breaks `fun_score` ties by hash-based `fact_id` rather than pipeline rank.
+   - `/fetch` breaks `fun_score` ties by hash-based `fact_id` rather than pipeline rank, and semantic paraphrase deduplication (`New`) compares candidates only within the target topic (exact normalised SHA-256 hash is global across topics, so a cross-topic rewording under a different topic can still be ingested).
    - `Catalogue._get_l1` rebuilds `TopicMatcher` under a global lock every `60s` TTL (fine at `11` topics, blocking at `1M` topics without background atomic pointer swap / shared `mmap` index).
    - Keyword rules in `src/checks.py` (religious neutrality bypassable by `"Hindus aside, Ganesha removes obstacles"` or `"clears obstacles"`, sparkler dare regex, tautology regex) are narrow heuristics (`3/4` verbatim vs `2/8` paraphrase catches), and `requirements.txt` uses `>=` lower bounds with `pytest`/`locust` included in the container image.
