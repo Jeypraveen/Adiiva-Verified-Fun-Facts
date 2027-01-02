@@ -7,14 +7,14 @@
 ## 1. Deliverable #6 - Measured Pipeline Evaluation
 
 ### 1.1 Precision & Recall via External Cross-Provider Judge Agreement (`gemini-3.8-flash`)
-Across the 10 sample topics in [../samples/ten_topics.jsonl](../samples/ten_topics.jsonl) (`117` total candidates: `63` kept facts, `54` rejected candidates; `0` candidates emitted on thin beetle stub *Pterostichus ebeninus*), `gemini-3.8-flash` completed a **100% full audit** (`judge_quota_status: "complete"`, `56,930` judge tokens) over all **`63 / 63` kept facts** and all **`50 / 50` non-duplicate content-rejected candidates**:
+Across the 10 sample topics in [../samples/ten_topics.jsonl](../samples/ten_topics.jsonl) (`117` total candidates: `63` kept facts, `54` rejected candidates; `0` candidates emitted on thin beetle stub *Pterostichus ebeninus*), `gemini-3.8-flash` completed a **100% full audit** (`judge_quota_status: "complete"`, `56,930` judge tokens) over all **`63 / 63` kept facts** and all **`50 / 50` non-`new`-only rejected candidates**:
 
 | Evaluation Measure (`samples/ten_topics.jsonl`) | Measured Value | Raw Audited Counts |
 | :--- | ---: | :--- |
 | **Judge-Agreement Precision (True & Safe)** | **92.06%** | `58 / 63` kept facts (`63 / 63` complete audit) |
 | **Judge-Agreement Precision (All 6 Content Checks)** | **42.86%** | `27 / 63` kept facts (`fun` remains the main disagreement) |
-| **Judge-Agreement Recall (Audited Rejected Content Pool)** | **64.29%** | `TP / (TP + FN) = 27 / (27 + 15)`: `TP = 27` kept facts passing all 6 judge checks, `FN = 15` judge-approved rejected candidates across `50 / 50` audited content rejections (`35` agreed rejections `TN`). Never-drafted facts are invisible to this number. |
-| **Near-Duplicates Excluded From Content-Recall Pool (`New`)** | **4** | `54` total rejections minus `4` `new`-only duplicates = `50` content rejections |
+| **Judge-Agreement Recall (Audited Rejected Content Pool)** | **64.29%** (`60.00%` incl. `3` `over_topic_cap`) | `TP / (TP + FN) = 27 / (27 + 15)`: `TP = 27` kept facts passing all 6 judge checks, `FN = 15` judge-approved rejected candidates across `50 / 50` audited non-`new` rejections (`35` agreed rejections `TN`). Counting the `3` unjudged `Mercury` `over_topic_cap` omissions (`L51-L53`) as `FN` gives `27 / 45 = 60.00%`. Never-drafted facts are invisible to both numbers. |
+| **`New`-Only Exclusions (`1` Duplicate + `3` `over_topic_cap`)** | **4** | `54` total rejections minus `4` `new`-only exclusions (`L115` near-duplicate + `L51-L53` `Mercury` `over_topic_cap` stored under `checks.new`) = `50` audited rejections |
 
 - **`fun_score` Distribution vs. External Judge (`63` kept facts)**:
 
@@ -55,7 +55,7 @@ Across the 10 sample topics (`63` kept, `54` rejected, `76,458` total tokens: `6
 | **Wikipedia/Wikidata Retrieval + Local `bge-small` ONNX Dedupe** | `$0.0000` | 0.0% |
 | **Total All-In Measured Sample Cost** | **`$0.4034`** | **100.0%** |
 
-- **Cost Split**: Generator `24.0%`, Verifier `76.0%`; internal reasoning tokens `25.6%` of total cost; `60.8%` spent on kept candidates vs `39.2%` on rejected/thin overhead. Deterministic `$0` pre-checks stopped **`18 / 54` (`33.3%`)** of rejected candidates before calling `gpt-oss-120b` (check failure counts across `54` rejections: `true: 30`, `neutral: 9`, `fun: 8`, `new: 5`, `clear_on_its_own: 5`, `fits_the_age: 2`).
+- **Cost Split**: Generator `24.0%`, Verifier `76.0%`; internal reasoning tokens `25.6%` of total cost; `60.8%` spent on kept candidates vs `39.2%` on rejected/thin overhead. Deterministic `$0` pre-checks stopped **`18 / 54` (`33.3%`)** of rejected candidates before calling `gpt-oss-120b` (check failure counts across `54` rejections: `true: 30`, `neutral: 9`, `fun: 8`, `new: 5` [`2` near-duplicates `L115, L117` + `3` `over_topic_cap` omissions `L51-L53` stored under `checks.new`], `clear_on_its_own: 5`, `fits_the_age: 2`).
 
 ---
 
@@ -176,7 +176,7 @@ On 1 Jan 2027 the 10-topic sample catalogue was regenerated with age-banded prom
    → *Next step*: Decompose verification into explicit atomic sub-checks (tense fidelity, qualifier/hedge preservation, temporal anchor, and pronoun/referent resolution) benchmarked against a held-out set of perturbed quotes.
 2. **Mildly overstated, overlapping, or dry facts still among the `44` served facts**:
 
-   → **Mild extrapolations (`L4, L5, L47`)**: `L4` adds *"and have no bones"* to `"soft-bodied"` (`S1`); `L5` adds *"on the ocean floor"* to `"slow crawling"` (`S15`); `L47` paraphrases `"standard temperature and pressure"` (`S3`) as *"room temperature"*.
+   → **Mild extrapolations & awkward phrasing (`L4, L5, L18, L47, L71, L109`)**: `L4` adds *"and have no bones"* to `"soft-bodied"` (`S1`); `L5` adds *"on the ocean floor"* to `"slow crawling"` (`S15`); `L18` adds *"ash"* and *"small"* to volcanic gas droplets; `L47` paraphrases `"standard temperature and pressure"` (`S3`) as *"room temperature"*; `L71` drops *"many parts of"* India; `L109` has clipped `"Time 100"` wording.
 
    → **Remaining overlap, technical vocabulary & definitions**: `L108` and `L112` both cover Messi's youth years at Newell's Old Boys; `L14` (`cryptodome`), `L27` (`light-seconds`), `L32` (`differentiated body`), `L75` (`Purāṇas`, `Buddhist Tantras`), and `L83` (`pyrotechnic stars`) use dense terms; `L26` (Moon is Earth's satellite) and `L81-L82` (firework sounds) are basic definitions (`fun_score >= 3` remains too permissive).
 

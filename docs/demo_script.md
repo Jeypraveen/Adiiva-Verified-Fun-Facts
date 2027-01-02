@@ -66,7 +66,7 @@
      ```
 
      → Point out: Common-word guard prevents 3-letter `"dog"` from colliding with `"cow"`, recording demand in `topic_miss_queue` (`miss_recorded: true`) and returning `hit: false, miss_reason: "unknown_topic"` immediately without calling any LLM.
-  4. **Public Fact Audit & Live Admin Recall (on a CORRECT fact, stated as a demonstration)**:
+  4. **Public Fact Audit & Admin Recall (run on a local `:8010` Docker container in the recorded video so live Render stays at `44` active facts)**:
 
      → Pick any currently served fact, show its audit record, recall it live with a reason, then
        fetch the topic again with a fresh reader ID to prove it is gone:

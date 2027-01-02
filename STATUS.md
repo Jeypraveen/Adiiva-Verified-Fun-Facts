@@ -37,7 +37,7 @@
 
    → Kept facts (`63 / 63` audited, judge status `complete`, `56,930` judge tokens; describes the `63`-fact output **before** the `19` post-audit live API recalls that leave `44` active facts served): **`92.06%` (`58 / 63`)** True & Safe and **`42.86%` (`27 / 63`)** All-6 agreement.
 
-   → Non-duplicate content rejections (`50 / 50` audited, `4` `new`-only duplicates excluded): **`64.29%` Recall** (`TP / (TP + FN) = 27 / (27 + 15)`). Selectivity gap `+12.9pp` (`27/63` vs `15/50`) has Fisher exact `p = 0.176` (not statistically significant).
+   → Audited rejections (`50 / 50` audited, `4` `new`-only items excluded [`1` duplicate `L115` + `3` `over_topic_cap` `L51-L53`]): **`64.29%` Recall** (`TP / (TP + FN) = 27 / (27 + 15)`, or `60.00% = 27 / 45` if all `3` unjudged `over_topic_cap` items count as `FN`). Selectivity gap `+12.9pp` (`27/63` vs `15/50`) has Fisher exact `p = 0.176` (not statistically significant).
 
    → Live uncached `Run A` vs `Run B` comparability (`16` Groq calls, `42,560` tokens, `5,115` reasoning tokens, `33` kept across 6 runs, `$0.4318 / 1,000` kept): **`100.00%` semantic overlap** (`90.48%` vs shipped sample; `0` `verifier_incomplete` rejections).
 4. **4-Config Benchmark ([results/benchmark_results.json](results/benchmark_results.json), 8 topics, pre-regeneration prompts)**:
