@@ -202,11 +202,12 @@ Notes:
   the container falls back to a local SQLite database, seeds it from `samples/`, and serves
   normally - so a reviewer with no keys can run it. That instance reports
   `"backend":"sqlite"` with **`63` active facts**, because `samples/ten_topics.jsonl` is the
-  unedited pipeline output and the **ten recalls were issued against the shared database, not the
-  sample file**. Supplying `.env` with `TURSO_*` set attaches the container to that shared
-  catalogue and reports `"backend":"turso"` with **`53` active facts** - the same as the live
-  service. Both numbers are correct; they answer different questions (what the pipeline produced
-  vs. what is being served today).
+  unedited pipeline output and the **nineteen recalls (`5` automated judge + `14` external human
+  review) were issued against the shared database, not the sample file**. Supplying `.env` with
+  `TURSO_*` set attaches the container to that shared catalogue and reports `"backend":"turso"`
+  with **`44` active facts** - the same as the live service (`53` when first verified on 1 Jan,
+  before the final `9` external-review recalls). Both numbers are correct; they answer different
+  questions (what the pipeline produced vs. what is being served today).
 - **If the run fails with `port is already allocated`**, something else on the host holds port
   `8000`. That is not a problem with the image - remap the host side: `-p 8010:8000`, then check
   `http://localhost:8010/healthz`.
@@ -230,7 +231,7 @@ Notes:
 | **Singleflight & clean `503` refund** | Concurrent `/generate` calls for the same topic coalesce into 1 run; upstream Wikipedia/Groq failures return `503` + `Retry-After` and refund the reviewer's quota slot. | `src/api.py`, `tests/test_hardening.py` |
 | **Request tracing & headers** | Every response has `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. | `src/api.py` |
 | **CI** | GitHub Actions runs all `90` offline tests and a tracked-file secret/forbidden-artifact guard on every push and PR. | `.github/workflows/ci.yml` |
-| **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Verified 1 Jan 2027 on Docker Desktop (Windows)**: `docker build` completed in `144s` and the container served `GET /healthz` with `200 OK`, connecting to the live Turso backend (`11` topics, `53` active facts). Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
+| **Docker** | Non-root `python:3.12-slim` image with `/healthz` healthcheck and `.dockerignore`. **Verified 1 Jan 2027 on Docker Desktop (Windows)**: `docker build` completed in `144s` and the container served `GET /healthz` with `200 OK`, connecting to the live Turso backend (`11` topics; `53` active facts at verification on 1 Jan, `44` active facts today after `9` additional external-review recalls). Render deploys from `render.yaml`. | `Dockerfile`, `.dockerignore` |
 
 ---
 
@@ -250,7 +251,7 @@ Notes:
   → **Groq (`api.groq.com`)**: `openai/gpt-oss-20b` (generator + solo benchmark), `openai/gpt-oss-120b` (verifier), `qwen/qwen3.8-27b` (benchmark).
   → **Google AI Studio / Gemini Developer API (`generativelanguage.googleapis.com`)**: `gemini-3.5-flash-lite` (secondary-provider benchmark), `gemini-3.8-flash` (strictly external evaluation judge, never used inside the pipeline).
 - **Hosting & CI**: **Render** (Free Web Service in `virginia` / `us-east`) + **GitHub Actions** CI + **Docker** (optional local, verified).
-- **AI Coding Assistant**: **Google Antigravity** was used across PDF forensic inspection, implementation, test authoring, and documentation under author direction and overrides; see [AI_USAGE.md](AI_USAGE.md).
+- **AI Coding Assistant**: **Google Antigravity** and **Claude Code (Opus)** were used across PDF forensic inspection, implementation, test authoring, and documentation under author direction and overrides; see [AI_USAGE.md](AI_USAGE.md).
 
 ---
 
@@ -264,23 +265,30 @@ See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmar
   set (`63` kept facts); every figure in this README was re-measured against it, and the previous set
   with its numbers is preserved in git history. **The regeneration missed its own pre-agreed targets**
   (`9` facts at `min_age <= 6` against a target of `10`; `3` topics serving a six-year-old against a
-  target of `6`) and was shipped anyway because correctness and verifier selectivity improved
-  decisively. The full before/after, including what got worse, is in
-  [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.0.
-- **Verifier selectivity is now demonstrable but still weak.** Kept facts pass all six content checks
-  `27 / 63 = 42.9%`; candidates the pipeline **rejected** pass `15 / 50 = 30.0%`. A `+12.9` point gap,
-  up from `+1.4` before regeneration - the stage now measurably separates good from bad, but a
-  rejected candidate is still good `30%` of the time, so `fun` and `fits_the_age` remain the weakest
-  judgements in the pipeline.
-- **Age coverage improved but is still the main product gap.** Facts readable at `min_age <= 6` went
-  `2 -> 9`, and `51 / 63` are servable at ages 6-8, but only **`3 of 9` topics serve a six-year-old
-  anything at all**. A six-year-old still gets nothing for `volcanoes`, `the moon`, `Godzilla`,
-  `fireworks`, `cow` or `Lionel Messi`.
-- **`5` kept facts still disagree with the judge on `true` or `safe`** and are recalled on the live
-  service by [scripts/recall_judge_flagged.py](scripts/recall_judge_flagged.py); one is an octopus
-  reproductive-anatomy sentence, the rest are scope or attribution slips. **No fact is held back from
-  recall for the demo video any more** - the previous build deliberately left a factually wrong cattle
-  fact serving so it could be recalled on camera, which three reviewers judged indefensible.
+  target of `6`) and was shipped anyway to remove five specific defects earlier reviews had named,
+  including a factually false kept fact. The full before/after, including what got worse, is in
+  [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.1.
+- **Verifier selectivity is directionally better after regeneration, and still unproven.** Kept facts
+  pass all six content checks `27 / 63 = 42.9%`; candidates the pipeline **rejected** pass
+  `15 / 50 = 30.0%`. That `+12.9` point gap (up from `+1.4` before regeneration) has **Fisher exact
+  two-tailed `p = 0.176` - not statistically significant** at this sample size (`95%` CI roughly
+  `-5pp` to `+30pp`), and `fun` and `fits_the_age` remain the weakest judgements in the pipeline.
+- **Age coverage & `strictness` filter gaps.** Facts readable at `min_age <= 6` went
+  `2 -> 9` (`8` remain active after `L2`'s recall), and `51 / 63` are servable at ages 6-8, but only
+  **`3 of 9` topics serve a six-year-old anything at all** (`volcanoes`, `the moon`, `Godzilla`,
+  `fireworks`, `cow` and `Lionel Messi` return nothing at `age=6`). In addition, the verifier
+  labelled all `63 / 63` kept facts `strict`, so `strictness=strict` vs `standard` is currently a
+  no-op on the seeded dataset.
+- **`19` of `63` kept facts were defective (`5` caught by the automated judge, `14` by external human
+  reviews) and are recalled on the live service (`44` active facts served)**:
+  [scripts/recall_judge_flagged.py](scripts/recall_judge_flagged.py) recalled the `5` `true`/`safe`
+  judge disagreements (`"external judge: <check>"`), and
+  [scripts/recall_external_review_flagged.py](scripts/recall_external_review_flagged.py) recalled
+  `14` false, tense-broken, dropped-hedge, or garbled facts caught by human reviewers reading each
+  fact against its quote (`"external review: ..."`). Three mild extrapolations (`L4` `"no bones"`,
+  `L5` `"on the ocean floor"`, `L47` `"room temperature"`) remain served and disclosed in
+  [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) section 3.2. **No fact is held
+  back from recall for the demo video.**
 - **`cow` now yields only `1` kept fact**, costing `$2.9743 / 1,000` - nearly 6x the cap - which also
   weakens the `cow -> Cattle` synonym demonstration.
 - **Facts self-rated `fun_score 4` fell from `32` to `21`.** Judge agreement rose at the same time, so
@@ -290,13 +298,13 @@ See Section 3 of [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmar
 - **The L1 snapshot rebuild holds a global lock** (`Catalogue._get_l1`): invisible at 13 topics, a stall for every request at the `1M`-topic scale the design note proposes.
 - **Religious neutrality is keyword-deep**: a religion word anywhere counts as attribution, and synonyms evade the rule - *"Hindus aside, Ganesha removes obstacles"*, *"Ganesha clears obstacles"* and *"remover of all barriers"* all pass.
 - **The build is not reproducible**: `requirements.txt` pins only lower bounds, and `pytest`/`locust` are installed into the production image.
-- **`messy` wrongly resolves to `Lionel Messi`**; `luna`, `ox`, `calf` and `firecrackers` still miss.
+- **`messy` wrongly resolves to `Lionel Messi`, and `moan` / `mon` resolve to `Moon`**; `lord ganesha`, `luna`, `ox`, `calf` and `firecrackers` still miss.
 - **An unknown topic is only recorded, never generated**: nothing in `src/` or `scripts/` consumes `topic_miss_queue`. The response field was called `queued_for_generation`, which promised work the system does not do; it is now `miss_recorded`.
 
 **Concrete failure cases found, with the measurement behind each:**
 
-1. `fun_score >= 3` still admits accurate encyclopedic facts and `7/7` village geography facts on *Llanfair Kilgeddin* (`42.86%` All-6 judge agreement on the regenerated samples, up from `34.78%`; `gpt-oss-20b` solo matched or beat the `20b + 120b` hybrid on judge agreement at `$0.1756/1K` vs `$0.3109/1K` on the 8-topic benchmark, which was NOT re-run after regeneration and therefore describes the previous prompts).
-2. `5 / 63` kept facts disagree with the external judge on `true` or `safe` (one octopus reproductive-anatomy sentence plus scope and attribution slips). All `5` are recalled on the live service with reason `"external judge: <failed check>"`; none is reserved for the demo.
+1. `fun_score >= 3` still admits accurate encyclopedic facts and `7/7` village geography facts on *Llanfair Kilgeddin* (`42.86%` All-6 judge agreement on the regenerated samples, up from `34.78%`; `gpt-oss-20b` solo achieved statistically indistinguishable judge agreement vs the `20b + 120b` hybrid, `94.20%` vs `93.22%` True & Safe, `p = 1.0`, at `$0.1756/1K` vs `$0.3109/1K` on the 8-topic benchmark, which was NOT re-run after regeneration and therefore describes the previous prompts).
+2. `5 / 63` kept facts disagreed with the external judge on `true` or `safe` (`"external judge: <check>"`), and `14 / 63` additional kept facts were found false, tense-broken, hedge-dropped, or garbled by external human reviews (`"external review: ..."`). All `19` are recalled on the live service (`44` active facts served); none is reserved for the demo.
 3. Scaled numbers (`"46 to 70 million"` vs `"46,000,000"`) and *Godzilla* facts without literal `"film"`/`"movie"` keywords caused false rejections (`64.29%` content recall on the regenerated set).
 4. Only `9 / 63` kept facts carry `min_age <= 6`, and just `3 of 9` topics serve a six-year-old anything (`51 / 63` are servable at ages 6-8).
 5. Wikidata child items are still not **auto-traversed**: `"bull"`, `"bulls"` and `"heifer"` are now seeded by hand into the `Cattle` (`Q830`) alias set, but the resolver does not walk `P31`/`P279` children on its own, so the next such everyday name will miss until someone adds it. Two operational notes that used to sit here no longer apply: the judge audit is **complete** (`63 / 63` kept and `50 / 50` non-duplicate rejections, `judge_quota_status: null` in [results/evaluation_results.json](results/evaluation_results.json)), so no items are paused on the `gemini-3.8-flash` `20 RPD` cap. Render Free still spins down after 15 idle minutes (`~50-60s` cold wake), which a 10-minute keep-warm ping now covers.

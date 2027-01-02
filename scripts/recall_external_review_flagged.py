@@ -1,18 +1,20 @@
-"""Recall the facts a fifth external review found wrong, via the public recall endpoint.
+"""Recall the facts fifth and sixth external human reviews found wrong or garbled, via the public recall endpoint.
 
-Why this is separate from `recall_judge_flagged.py`: that script derives its targets from the
-automated judge's disagreements, with no human in the loop. These five were found by an external
-reviewer reading each kept fact against its cited evidence - a human judgement the pipeline did not
-make. The recall reasons say so explicitly rather than implying the pipeline caught them.
+Why this is separate from `recall_judge_flagged.py`: that script derives its 5 targets strictly from
+the automated judge's disagreements, with no human in the loop. The 14 items below (5 from the fifth
+review plus 9 from the sixth review) were found by external human reviewers reading each kept fact
+against its cited evidence - a human judgement the pipeline did not make. Every recall reason begins
+with `"external review:"` so the audit trail records that a human reviewer found them and NOT that
+the pipeline did.
 
 On the assignment rule "No checking or labelling of facts by hand: the pipeline does the checking":
 that bars hand-labelling as a SUBSTITUTE for pipeline verification, and nothing here edits
 `samples/ten_topics.jsonl` or changes a single check verdict. The Part 1 deliverable still shows
-exactly what the pipeline decided, including these five as `kept` with `7/7` passing. What this
+exactly what the pipeline decided, including these 14 as `kept` with `7/7` passing. What this
 does is use the catalogue's own documented recall path - the requirement to "let one fact be pulled
-everywhere within minutes when it turns out to be wrong, and keep a record of why" - for facts now
-known to be wrong. Leaving a fact that is demonstrably false in front of a six-year-old, in order
-to preserve a tidier story about process, would be the wrong reading of the brief.
+everywhere within minutes when it turns out to be wrong, and keep a record of why" - so known false
+or garbled sentences are not served to children (`63` generated - `5` judge recalls - `14` external
+review recalls = `44` active facts served).
 
     python -m scripts.recall_external_review_flagged --dry-run
     python -m scripts.recall_external_review_flagged
@@ -57,6 +59,60 @@ EXTERNAL_REVIEW_RECALLS: list[tuple[int, str, str]] = [
         "Godzilla's first suit used thin wires and bamboo wrapped in chicken wire for support.",
         "external review: near-duplicate of the other first-suit fact from the same snippet; the "
         "'new' check passed both",
+    ),
+    (
+        2,
+        "Octopuses can swim fast by shooting water backward.",
+        "external review: invented and reversed water direction - quote says backward swimming by "
+        "jet propulsion (octopuses swim backward by shooting water forward)",
+    ),
+    (
+        33,
+        "The Moon orbits Earth in an elliptical path, moving from 356,400 km to 406,700 km.",
+        "external review: garbled phrasing ('moving from ... to ...' for a continuously varying "
+        "orbital distance) and overlaps L30's elliptical-orbit fact",
+    ),
+    (
+        46,
+        "In Roman mythology, Mercury has a festival called Mercuralia on May 15.",
+        "external review: tense error - quote says 'he did have his own major festival', stating "
+        "an ancient Roman festival as current",
+    ),
+    (
+        57,
+        "Godzilla's roar was created by composer Akira Ifukube, who thought a reptile should not roar.",
+        "external review: dropped 'When Ifukube first joined the project' time qualifier, making "
+        "the sentence self-contradictory",
+    ),
+    (
+        59,
+        "Godzilla has been shown in many media, including 33 Japanese films, 5 American films, games, books, and TV.",
+        "external review: outdated Japanese film count (34 following Godzilla Minus Zero) and "
+        "bare media-count list",
+    ),
+    (
+        68,
+        "Ganesha is celebrated in a ten\u2011day festival that starts in late August or early September.",
+        "external review: dropped 'typically' hedge from quote ('which typically falls in late "
+        "August or early September')",
+    ),
+    (
+        70,
+        "Ganesha\u2019s four arms are common in his statues.",
+        "external review: garbled generalisation from quote ('This statue has four arms, which is "
+        "common in depictions of Ganesha')",
+    ),
+    (
+        73,
+        "Ganesha\u2019s image appears on Indonesian banknotes from 1998 to 2008.",
+        "external review: tense error - quote notes the 1998-2008 banknote is no longer in "
+        "circulation",
+    ),
+    (
+        74,
+        "Ganesha is worshipped by traders and merchants in early inscriptions.",
+        "external review: garbled syntax/meaning - quote says Ganesha is associated with traders "
+        "and invoked in early merchant inscriptions, not worshipped 'in' inscriptions",
     ),
 ]
 

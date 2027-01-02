@@ -315,3 +315,105 @@ def test_headline_figures_in_the_docs_match_the_measured_artifacts() -> None:
 
     # 4. Kept-fact count in prose must match the sample file.
     assert f"`{kept}` kept" in joined or f"{kept} kept" in joined, f"kept count {kept} appears in no document"
+
+    # 5. Direct section-by-section drift checks across evaluation_and_benchmark.md, design_note.md,
+    #    README.md, STATUS.md, AI_USAGE.md, and demo_script.md (closing the gaps found in review #6).
+    from scripts.recall_external_review_flagged import EXTERNAL_REVIEW_RECALLS
+    from scripts.recall_judge_flagged import select_judge_flagged_recalls
+
+    bench = json.loads((PROJECT_ROOT / "results" / "benchmark_results.json").read_text(encoding="utf-8"))
+    load = json.loads((PROJECT_ROOT / "results" / "load_test_results.json").read_text(encoding="utf-8"))
+    design_note = (PROJECT_ROOT / "docs" / "design_note.md").read_text(encoding="utf-8")
+    ai_usage = (PROJECT_ROOT / "AI_USAGE.md").read_text(encoding="utf-8")
+
+    # 5a. Section 1.1 & 1.3 of evaluation_and_benchmark.md must match evaluation_results.json
+    rerun = ev["uncached_rerun_comparability"]
+    fun_dist = pr["fun_score_distribution_vs_judge"]
+    required_eval_tokens = [
+        f"`{pr['kept_pool_size'] + pr['rejected_pool_total']}` total candidates",
+        f"`{pr['rejected_content_pool_audited']} / {pr['rejected_content_pool_total']}`",
+        f"`{ev['judge_tokens_used']:,}` judge tokens",
+        f"`{fun_dist['3']['judge_fun_passed']} / {fun_dist['3']['kept_count']}`",
+        f"`{fun_dist['4']['judge_fun_passed']} / {fun_dist['4']['kept_count']}`",
+        f"`{pr['judge_agreement_recall_all_checks'] * 100:.2f}%`",
+        f"`{rerun['live_api_calls']['total']}` Groq calls",
+        f"`{rerun['live_tokens_spent']:,}` total tokens",
+        f"`{rerun['live_reasoning_tokens_spent']:,}` reasoning tokens",
+        f"`{rerun['total_kept_across_6_runs']}` kept facts across the 6 runs",
+        f"`${rerun['measured_cost_per_1000_kept_usd_fix1_reruns']:.4f} / 1,000`",
+    ]
+    for tok in required_eval_tokens:
+        assert tok in eval_doc, f"evaluation_and_benchmark.md is missing current JSON figure {tok!r}"
+
+    # Stale rerun or pre-regeneration headline tokens must never reappear in evaluation_and_benchmark.md
+    forbidden_eval_tokens = [
+        "43,686",
+        "4,282",
+        "$0.2727",
+        "`18` Groq calls",
+        "`53` kept facts",
+        "`111` total candidates",
+        "`36 / 40`",
+        "9x better",
+        "`92.06%` | `92.06%`",
+        "`42.86%` | `42.86%`",
+        "`64.29%` | `64.29%`",
+    ]
+    for bad in forbidden_eval_tokens:
+        assert bad not in eval_doc, f"evaluation_and_benchmark.md still contains stale/corrupted token {bad!r}"
+
+    # 5b. Section 3.1 Before/After table must preserve both true Before values and current After values
+    for before_after_tok in ("`89.86% (62/69)`", "`34.78% (24/69)`", "`80.83%`", "`66.67% (24/36)`"):
+        assert before_after_tok in eval_doc, f"Before/After table lost historical Before figure {before_after_tok!r}"
+
+    # 5c. Benchmark & load-test figures must match benchmark_results.json and load_test_results.json
+    b_cfgs = {c["config_id"]: c for c in bench["configurations"]}
+    hyb = b_cfgs["groq_hybrid_20b_120b"]
+    solo = b_cfgs["groq_20b_only"]
+    probe = load["concurrent_async_2500_requests_50_concurrency"]
+    locust = load["locust_headless_50_users_65s_large_catalogue"]
+    for tok in (
+        f"${hyb['measured_cost_per_1000_kept_usd']:.4f}",
+        f"${solo['measured_cost_per_1000_kept_usd']:.4f}",
+        f"{hyb['external_judge_agreement']['true_and_safe_agreement_rate'] * 100:.2f}%",
+        f"{solo['external_judge_agreement']['true_and_safe_agreement_rate'] * 100:.2f}%",
+        f"{probe['server_measured_latency_ms']['p99']:.3f} ms",
+        f"{locust['rps']:,.1f} RPS",
+    ):
+        assert tok in eval_doc and tok in docs["README.md"], f"Metric {tok!r} drifted in README or evaluation doc"
+
+    # 5d. design_note.md monthly scale math must recompute from current sample cost ($0.4034/1K) + $608 infra
+    expected_llm_sync = round(3000 * cost)
+    expected_llm_batch = round(1500 * cost)
+    expected_tot_sync = 608 + expected_llm_sync
+    expected_tot_batch = 608 + expected_llm_batch
+    expected_backfill_k = round(50000 * cost / 1000, 1)
+    for dn_tok in (
+        "95M-121M",
+        f"`${expected_llm_sync:,}`",
+        f"`${expected_llm_batch:,}`",
+        f"`${expected_tot_sync:,} / mo`",
+        f"`${expected_tot_batch:,} / mo`",
+        f"${expected_backfill_k:.1f}K",
+    ):
+        assert dn_tok in design_note, f"design_note.md scale figure {dn_tok!r} drifted from sample cost ${cost}"
+    for stale_dn in ("95M-104M", "$1,541", "$1,074", "$15.5K"):
+        assert stale_dn not in design_note, f"design_note.md still carries stale figure {stale_dn!r}"
+
+    # 5e. Active and recalled fact counts must agree across all operational docs
+    n_judge_recalls = len(select_judge_flagged_recalls())
+    n_ext_recalls = len(EXTERNAL_REVIEW_RECALLS)
+    expected_recalled = n_judge_recalls + n_ext_recalls
+    expected_active = kept - expected_recalled
+    for doc_label, doc_body in (
+        ("README.md", docs["README.md"]),
+        ("STATUS.md", docs["STATUS.md"]),
+        ("AI_USAGE.md", ai_usage),
+        ("docs/design_note.md", design_note),
+        ("docs/evaluation_and_benchmark.md", eval_doc),
+        ("docs/demo_script.md", docs["docs/demo_script.md"]),
+    ):
+        assert f"`{expected_active}` active" in doc_body, (
+            f"{doc_label} does not report `{expected_active}` active facts ({kept} kept - {expected_recalled} recalled)"
+        )
+        assert "`58` active" not in doc_body, f"{doc_label} still claims `58` active facts"
