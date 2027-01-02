@@ -9,11 +9,13 @@
 
 An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetch service (**Part 2**), and multi-model benchmark & evaluation suite (**Part 3**) generating short standalone fun facts (`<= 140` characters) for readers aged **6 to 12**.
 
-> 💡 **Tip for Reviewers:** To open the live service, demo video, design note, or evaluation write-up in a new tab without losing this page, please **Cmd + Click** (For Mac) or **Ctrl + Click** (For Windows) the buttons below.
+> 💡 **Tip for Reviewers:** To open any deliverable in a new tab without losing this page, please **Cmd + Click** (For Mac) or **Ctrl + Click** (For Windows) the deliverable buttons below.
 
 <br>
 
-[![Watch Demo Video](https://img.shields.io/badge/▶_Watch_Demo_Video-1FA463?style=for-the-badge&logo=googledrive&logoColor=white)](#demo-video)&emsp;[![Read Design Note](https://img.shields.io/badge/📄_Read_Design_Note-1E3A5F?style=for-the-badge&logo=github&logoColor=white)](docs/design_note.md)&emsp;[![Open Live Deployed API](https://img.shields.io/badge/🚀_Live_Deployed_API-0F766E?style=for-the-badge&logo=fastapi&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&emsp;[![Evaluation & Benchmark](https://img.shields.io/badge/📊_Evaluation_%26_Benchmark-1D4ED8?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md)
+[![Deployed URL](https://img.shields.io/badge/🚀_Deployed_URL-0F766E?style=for-the-badge&logo=fastapi&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&nbsp;&nbsp;[![Demo Video](https://img.shields.io/badge/▶_Demo_Video-1FA463?style=for-the-badge&logo=googledrive&logoColor=white)](#demo-video)&nbsp;&nbsp;[![Design Note](https://img.shields.io/badge/📄_Design_Note-1E3A5F?style=for-the-badge&logo=github&logoColor=white)](docs/design_note.md)&nbsp;&nbsp;[![10-Topic Sample JSONL](https://img.shields.io/badge/🗂_10--Topic_JSONL-334155?style=for-the-badge&logo=json&logoColor=white)](samples/ten_topics.jsonl)
+
+[![Measured Evaluation](https://img.shields.io/badge/📊_Measured_Evaluation-1D4ED8?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation)&nbsp;&nbsp;[![Benchmark Results](https://img.shields.io/badge/⚖_Benchmark_Results-4338CA?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md#2-deliverable-7---part-3-multi-model-benchmark-results)&nbsp;&nbsp;[![What Does Not Work Yet](https://img.shields.io/badge/⚠_What_Does_Not_Work_Yet-B45309?style=for-the-badge&logo=github&logoColor=white)](docs/evaluation_and_benchmark.md#3-deliverable-8---what-does-not-work-yet--next-steps)&nbsp;&nbsp;[![AI Usage](https://img.shields.io/badge/🤖_AI_Usage-475569?style=for-the-badge&logo=github&logoColor=white)](AI_USAGE.md)
 <br>
 
 ---
@@ -27,7 +29,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 | **3. Demo Video (`<= 5 min`)** | [Demo Video](#demo-video) · [Walkthrough Script](docs/demo_script.md) | 5-minute walkthrough of Part 1 generate-and-verify and live Part 2 fetches + recall |
 | **4. Design Note (`<= 4 pages`)** | **[Design Note](docs/design_note.md)** | 4-page note: Parts 1 & 2 Mermaid architecture diagram, design choices, 50M-fact scale & monthly cost |
 | **5. 10-Topic Sample Output** | [samples/ten_topics.jsonl](samples/ten_topics.jsonl) · [Sample Preview](#sample-output-first-5-topics-best-ranked-kept-fact-each-unedited) | `117`-line JSONL (`63` kept, `54` rejected) across 10 topics with evidence, 7 checks, reasons & cost |
-| **6. Measured Evaluation** | [Evaluation & Benchmark](docs/evaluation_and_benchmark.md) · [Measured Highlights](#key-measured-highlights) | Precision & recall judge agreement, cost per 1,000 kept facts, and server fetch latency under load |
+| **6. Measured Evaluation** | [Measured Evaluation](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation) · [Highlights](#key-measured-highlights) | Precision & recall judge agreement, cost per 1,000 kept facts, and server fetch latency under load |
 | **7. Benchmark Results** | [4-Model Comparison](docs/evaluation_and_benchmark.md#2-deliverable-7---part-3-multi-model-benchmark-results) | `gpt-oss-20b + 120b`, `gpt-oss-20b` solo, `qwen3.8-27b`, and `gemini-3.5-flash-lite` compared |
 | **8. What Does Not Work Yet** | [Known Limitations](#current-limitations-summary) · [Full Failure Analysis](docs/evaluation_and_benchmark.md#3-deliverable-8---what-does-not-work-yet--next-steps) | Worst failure cases stated first (with line numbers & measurements) and next engineering steps |
 | **Stack & AI Use Disclosure** | [Tech & Model Stack](#complete-technology-model-provider--ai-assistant-disclosure) · [AI Usage](AI_USAGE.md) | Every language, framework, database, model, provider, and AI assistant override disclosed |
