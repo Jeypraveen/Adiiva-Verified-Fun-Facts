@@ -59,5 +59,5 @@
 ---
 
 ## 3. Final Submission Checklist (`2027-01-02`)
-1. **Demo video (`<= 5` minutes)**: **Complete (`4:57`, `1920x1080`)** - https://drive.google.com/file/d/1yZ3MZLnMtdGTUV8k_CF6S2Ei5oERyzir/view?usp=sharing (linked in `README.md`, walkthrough in [docs/demo_script.md](docs/demo_script.md)).
+1. **Demo video (`<= 5` minutes)**: **Complete (`4:57`, `1920x1080`)** - https://drive.google.com/file/d/1yZ3MZLnMtdGTUV8k_CF6S2Ei5oERyzir/view?usp=sharing (linked in `README.md`).
 2. **Submission package**: Public GitHub repo URL, live Render URL, `REVIEWER_API_KEY` (provided privately in submission email), Google Drive demo video URL, and [docs/design_note.md](docs/design_note.md).

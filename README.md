@@ -26,7 +26,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 | :--- | :--- | :--- |
 | **1. Runnable Repository** | [Run Locally](#setup--running-locally) · [Run in Docker](#6-run-in-docker-optional) | Clean `venv` + verified Docker image, `90` offline tests (`pytest`, zero API keys needed) |
 | **2. Deployed URL** | [Live API & Reviewer Guide](#deployed-api--how-reviewers-use-it) | Live at https://adiiva-verified-fun-facts.onrender.com (`/fetch`, `/generate`, `/audit`, `/docs`) |
-| **3. Demo Video (`<= 5 min`)** | **[Watch Video (4:57)](https://drive.google.com/file/d/1yZ3MZLnMtdGTUV8k_CF6S2Ei5oERyzir/view?usp=sharing)** · [Walkthrough Script](docs/demo_script.md) | `4:57` (`1080p`) walkthrough of Part 1 generate-and-verify, live Part 2 fetches, and local-container recall |
+| **3. Demo Video (`<= 5 min`)** | **[Watch Video (4:57)](https://drive.google.com/file/d/1yZ3MZLnMtdGTUV8k_CF6S2Ei5oERyzir/view?usp=sharing)** · [Demo Section](#demo-video) | `4:57` (`1080p`) walkthrough of Part 1 generate-and-verify, live Part 2 fetches, and local-container recall |
 | **4. Design Note (`<= 4 pages`)** | **[Design Note](docs/design_note.md)** | 4-page note: Parts 1 & 2 Mermaid architecture diagram, design choices, 50M-fact scale & monthly cost |
 | **5. 10-Topic Sample Output** | [samples/ten_topics.jsonl](samples/ten_topics.jsonl) · [Sample Preview](#sample-output-first-5-topics-best-ranked-kept-fact-each-unedited) | `117`-line JSONL (`63` kept, `54` rejected) across 10 topics with evidence, 7 checks, reasons & cost |
 | **6. Measured Evaluation** | [Measured Evaluation](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation) · [Highlights](#key-measured-highlights) | Precision & recall judge agreement, cost per 1,000 kept facts, and server fetch latency under load |
@@ -115,7 +115,6 @@ The service runs on **Render Free** (`512 MB` RAM) backed by **Turso Free** (`aw
 - [docs/requirements.md](docs/requirements.md) - Visible specification source of truth.
 - [docs/design_note.md](docs/design_note.md) - `<= 4`-page Design Note (Parts 1 & 2 Mermaid diagram, design choices, proposed 50M-fact scale architecture & monthly cost with/without Batch, trade-offs).
 - [docs/evaluation_and_benchmark.md](docs/evaluation_and_benchmark.md) - Measured Precision/Recall judge agreement, stage-by-stage cost breakdown, local `65s` + live load-test report, 4-model benchmark, and *"What Does Not Work Yet"*.
-- [docs/demo_script.md](docs/demo_script.md) - `<= 5`-minute walkthrough script.
 - [AI_USAGE.md](AI_USAGE.md) - Full disclosure of AI coding assistant usage and human overrides.
 - [samples/ten_topics.jsonl](samples/ten_topics.jsonl) - `117`-line JSONL output (`63` kept, `54` rejected) across 10 topics (`octopus`, `volcanoes`, `the moon`, `Mercury`, `Godzilla`, `Ganesha`, `fireworks`, `cow`, `Lionel Messi`, `Pterostichus ebeninus`), summarized in [samples/ten_topics_run_summary.json](samples/ten_topics_run_summary.json).
 

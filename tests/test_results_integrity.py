@@ -108,7 +108,6 @@ def test_measured_phase_d_artifacts_exist_and_meet_constraints() -> None:
 def test_phase_e_documentation_deliverables_and_page_budget() -> None:
     design_note = (PROJECT_ROOT / "docs" / "design_note.md").read_text(encoding="utf-8")
     eval_doc = (PROJECT_ROOT / "docs" / "evaluation_and_benchmark.md").read_text(encoding="utf-8")
-    demo_doc = (PROJECT_ROOT / "docs" / "demo_script.md").read_text(encoding="utf-8")
     readme_doc = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
     ai_doc = (PROJECT_ROOT / "AI_USAGE.md").read_text(encoding="utf-8")
 
@@ -128,7 +127,7 @@ def test_phase_e_documentation_deliverables_and_page_budget() -> None:
     assert "openai/gpt-oss-20b" in readme_doc and "openai/gpt-oss-120b" in readme_doc
     assert "gemini-3.5-flash-lite" in readme_doc and "gemini-3.8-flash" in readme_doc
     assert "Turso" in readme_doc and "Antigravity" in ai_doc
-    assert "4:35" in demo_doc or "5-Minute" in demo_doc
+    assert "drive.google.com/file/d/" in readme_doc
 
 
 def test_published_figures_recompute_from_the_raw_sample_data() -> None:
@@ -257,7 +256,7 @@ def test_headline_figures_in_the_docs_match_the_measured_artifacts() -> None:
 
     docs = {
         name: (PROJECT_ROOT / name).read_text(encoding="utf-8")
-        for name in ("README.md", "STATUS.md", "docs/evaluation_and_benchmark.md", "docs/demo_script.md")
+        for name in ("README.md", "STATUS.md", "docs/evaluation_and_benchmark.md")
     }
 
     # 1. The current figures must appear where the docs discuss results.
@@ -317,7 +316,7 @@ def test_headline_figures_in_the_docs_match_the_measured_artifacts() -> None:
     assert f"`{kept}` kept" in joined or f"{kept} kept" in joined, f"kept count {kept} appears in no document"
 
     # 5. Direct section-by-section drift checks across evaluation_and_benchmark.md, design_note.md,
-    #    README.md, STATUS.md, AI_USAGE.md, and demo_script.md (closing the gaps found in review #6).
+    #    README.md, STATUS.md, and AI_USAGE.md (closing the gaps found in review #6).
     from scripts.recall_external_review_flagged import EXTERNAL_REVIEW_RECALLS
     from scripts.recall_judge_flagged import select_judge_flagged_recalls
 
@@ -411,7 +410,6 @@ def test_headline_figures_in_the_docs_match_the_measured_artifacts() -> None:
         ("AI_USAGE.md", ai_usage),
         ("docs/design_note.md", design_note),
         ("docs/evaluation_and_benchmark.md", eval_doc),
-        ("docs/demo_script.md", docs["docs/demo_script.md"]),
     ):
         assert f"`{expected_active}` active" in doc_body, (
             f"{doc_label} does not report `{expected_active}` active facts ({kept} kept - {expected_recalled} recalled)"
