@@ -46,9 +46,10 @@ node_modules/
 *.bin
 *.pt
 
-# Raw video takes (never commit; only root Demo.mp4 is tracked)
+# Video files & raw takes (never commit to GitHub; video is shared via Google Drive)
 Videos/
 videos/
+*.mp4
 
 # OS / IDE clutter
 .DS_Store

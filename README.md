@@ -13,7 +13,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 <br>
 
-[![Live Deployed API](https://img.shields.io/badge/Live_Deployed_API-0F766E?style=for-the-badge&logo=render&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&nbsp; [![Watch Demo Video](https://img.shields.io/badge/▶_Watch_Demo_Video-1FA463?style=for-the-badge)](Demo.mp4)&nbsp; [![Design Note](https://img.shields.io/badge/Design_Note-1E3A5F?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/design_note.md)&nbsp; [![10-Topic Samples JSONL](https://img.shields.io/badge/10--Topic_JSONL-334155?style=for-the-badge&logo=files&logoColor=white)](samples/ten_topics.jsonl)
+[![Live Deployed API](https://img.shields.io/badge/Live_Deployed_API-0F766E?style=for-the-badge&logo=render&logoColor=white)](https://adiiva-verified-fun-facts.onrender.com)&nbsp; [![Watch Demo Video](https://img.shields.io/badge/▶_Watch_Demo_Video-1FA463?style=for-the-badge)](#demo-video)&nbsp; [![Design Note](https://img.shields.io/badge/Design_Note-1E3A5F?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/design_note.md)&nbsp; [![10-Topic Samples JSONL](https://img.shields.io/badge/10--Topic_JSONL-334155?style=for-the-badge&logo=files&logoColor=white)](samples/ten_topics.jsonl)
 
 [![Measured Evaluation](https://img.shields.io/badge/Measured_Evaluation-1D4ED8?style=for-the-badge&logo=googleanalytics&logoColor=white)](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation)&nbsp; [![Model Benchmark](https://img.shields.io/badge/Model_Benchmark-4338CA?style=for-the-badge&logo=speedtest&logoColor=white)](docs/evaluation_and_benchmark.md#2-deliverable-7---part-3-multi-model-benchmark-results)&nbsp; [![What Does Not Work Yet](https://img.shields.io/badge/⚠_What_Does_Not_Work_Yet-B45309?style=for-the-badge)](docs/evaluation_and_benchmark.md#3-deliverable-8---what-does-not-work-yet--next-steps)&nbsp; [![AI Usage](https://img.shields.io/badge/AI_Usage-475569?style=for-the-badge&logo=googlegemini&logoColor=white)](AI_USAGE.md)
 <br>
@@ -26,7 +26,7 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 | :--- | :--- | :--- |
 | **1. Runnable Repository** | [Run Locally](#setup--running-locally) · [Run in Docker](#6-run-in-docker-optional) | Clean `venv` + verified Docker image, `90` offline tests (`pytest`, zero API keys needed) |
 | **2. Deployed URL** | [Live API & Reviewer Guide](#deployed-api--how-reviewers-use-it) | Live at https://adiiva-verified-fun-facts.onrender.com (`/fetch`, `/generate`, `/audit`, `/docs`) |
-| **3. Demo Video (`<= 5 min`)** | **[Demo.mp4](Demo.mp4)** · [Demo Section](#demo-video) · [Walkthrough Script](docs/demo_script.md) | `4:57` (`1080p`) walkthrough of Part 1 generate-and-verify and live Part 2 fetches + recall |
+| **3. Demo Video (`<= 5 min`)** | [Demo Video](#demo-video) · [Walkthrough Script](docs/demo_script.md) | `4:57` (`1080p`) walkthrough of Part 1 generate-and-verify and live Part 2 fetches + recall |
 | **4. Design Note (`<= 4 pages`)** | **[Design Note](docs/design_note.md)** | 4-page note: Parts 1 & 2 Mermaid architecture diagram, design choices, 50M-fact scale & monthly cost |
 | **5. 10-Topic Sample Output** | [samples/ten_topics.jsonl](samples/ten_topics.jsonl) · [Sample Preview](#sample-output-first-5-topics-best-ranked-kept-fact-each-unedited) | `117`-line JSONL (`63` kept, `54` rejected) across 10 topics with evidence, 7 checks, reasons & cost |
 | **6. Measured Evaluation** | [Measured Evaluation](docs/evaluation_and_benchmark.md#1-deliverable-6---measured-pipeline-evaluation) · [Highlights](#key-measured-highlights) | Precision & recall judge agreement, cost per 1,000 kept facts, and server fetch latency under load |
@@ -38,9 +38,9 @@ An evidence-grounded pipeline (**Part 1**), low-latency durable catalogue & fetc
 
 ## Demo video
 
-> **Watch / Download (`4:57`, `1080p`):** **[Demo.mp4](Demo.mp4)** *(raw download: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts/raw/main/Demo.mp4)*
+> **[PLACEHOLDER - paste Google Drive link here]**
 >
-> A `4:57` walkthrough: architecture overview, live uncached Part 1 generation and verification (`Mercury` 3-sense disambiguation vs. thin-topic `Pterostichus ebeninus` zero padding), kept/rejected JSONL audit records, live fetches against `https://adiiva-verified-fun-facts.onrender.com` (`octopi`, `cwo`, `Mercury?sense=planet`, `dog` unknown miss, per-reader no-repeats, public fact audit), live tombstone recall, and the 4-model benchmark + known limitations.
+> A `4:57` (`1080p`) walkthrough: architecture overview, live uncached Part 1 generation and verification (`Mercury` 3-sense disambiguation vs. thin-topic `Pterostichus ebeninus` zero padding), kept/rejected JSONL audit records, live fetches against `https://adiiva-verified-fun-facts.onrender.com` (`octopi`, `cwo`, `Mercury?sense=planet`, `dog` unknown miss, per-reader no-repeats, public fact audit), live tombstone recall, and the 4-model benchmark + known limitations.
 
 ---
 
