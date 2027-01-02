@@ -46,6 +46,10 @@ node_modules/
 *.bin
 *.pt
 
+# Raw video takes (never commit; only root Demo.mp4 is tracked)
+Videos/
+videos/
+
 # OS / IDE clutter
 .DS_Store
 Thumbs.db

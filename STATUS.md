@@ -3,7 +3,7 @@
 **Snapshot Date**: `2027-01-02` (IST) | **Target Deadline**: Saturday `2027-01-02` EOD (by email)
 **Public GitHub Repository**: https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts (`main` branch)
 **Live Deployed URL**: https://adiiva-verified-fun-facts.onrender.com (Render Free `virginia` + Turso Cloud SQLite `aws-us-east-1`; `44` active facts served out of `63` generated after `19` API recalls: `5` automated judge + `14` external human review; no fact is reserved for the demo)
-**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, complete external `gemini-3.8-flash` sample judge audit, live API recalls (`44` active facts), Docker Desktop verification, and documentation sync **complete** (`90/90` offline `pytest` passing). Demo video recording (`<= 5` minutes) and final submission email **remaining**.
+**Current Stage**: Code, samples, live deployment, `>60s` 25,069-fact load test + live Render latency probe, complete external `gemini-3.8-flash` sample judge audit, live API recalls (`44` active facts), Docker Desktop verification, `4:57` demo video ([Demo.mp4](Demo.mp4)), and documentation sync **complete** (`90/90` offline `pytest` passing). Final submission email **ready to send**.
 
 ---
 
@@ -57,6 +57,6 @@
 
 ---
 
-## 3. Remaining Steps Before Submission Today (`2027-01-02` EOD)
-1. **Record `<= 5`-minute demo video** following [docs/demo_script.md](docs/demo_script.md) (`4:35` target) against `https://adiiva-verified-fun-facts.onrender.com` and paste the video URL into `README.md`.
-2. **Send submission email** (public GitHub repo URL, live Render URL, `REVIEWER_API_KEY`, demo video URL, and `docs/design_note.md` / exported 4-page PDF).
+## 3. Final Pre-Submission Status (`2027-01-02`)
+1. **Demo video (`<= 5` minutes)**: **Complete** - committed at repo root as [Demo.mp4](Demo.mp4) (`4:57`, `1920x1080`) following [docs/demo_script.md](docs/demo_script.md).
+2. **Send submission email**: Include public GitHub repo URL, live Render URL, `REVIEWER_API_KEY`, demo video link (`https://github.com/Jeypraveen/Adiiva-Verified-Fun-Facts/blob/main/Demo.mp4` / raw download or Google Drive mirror), and `docs/design_note.md`.
