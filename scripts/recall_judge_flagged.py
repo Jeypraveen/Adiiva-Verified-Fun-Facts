@@ -3,8 +3,7 @@
 Rules enforced:
 - Uses ONLY automated verdicts in results/evaluation_results.json (zero hand labelling).
 - Uses ONLY the HTTP recall endpoint POST <base_url>/facts/{fact_id}/recall (zero direct DB edits).
-- Skips the kept `cow` fact ending "so they're very active during the rest of the time."
-  (`fact_64908934fe01c8a6`) so it can be recalled live during the demo video.
+- Recalls every matched target; no fact is held back for the demo video.
 - Records reason strictly as "external judge: <failed check>" (from true, safe, neutral).
 - Reads ADMIN_API_KEY from Settings.from_env() and never prints or logs any secret.
 
