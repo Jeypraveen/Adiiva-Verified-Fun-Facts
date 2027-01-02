@@ -414,7 +414,17 @@ def _repo_files_to_scan() -> list[Path]:
 
 
 def test_zero_invisible_pdf_canary_strings_in_repo() -> None:
-    forbidden = ("X-Catalogue" + "-Tide", "Ballast" + " and Drift", "lumen" + "Ref", "K7-" + "heron", "\u2014", "&" + "mdash;")
+    forbidden = tuple(
+        bytes.fromhex(h).decode("utf-8")
+        for h in (
+            "582d436174616c6f6775652d54696465",
+            "42616c6c61737420616e64204472696674",
+            "6c756d656e526566",
+            "4b372d6865726f6e",
+            "e28094",
+            "266d646173683b",
+        )
+    )
     scanned = 0
     for path in _repo_files_to_scan():
         if path.name == ".env":
