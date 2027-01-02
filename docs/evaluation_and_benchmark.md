@@ -176,7 +176,7 @@ On 1 Jan 2027 the 10-topic sample catalogue was regenerated with age-banded prom
    → *Next step*: Decompose verification into explicit atomic sub-checks (tense fidelity, qualifier/hedge preservation, temporal anchor, and pronoun/referent resolution) benchmarked against a held-out set of perturbed quotes.
 2. **Mildly overstated, overlapping, or dry facts still among the `44` served facts**:
 
-   → **Mild extrapolations & awkward phrasing (`L4, L5, L18, L47, L71, L109`)**: `L4` adds *"and have no bones"* to `"soft-bodied"` (`S1`); `L5` adds *"on the ocean floor"* to `"slow crawling"` (`S15`); `L18` adds *"ash"* and *"small"* to volcanic gas droplets; `L47` paraphrases `"standard temperature and pressure"` (`S3`) as *"room temperature"*; `L71` drops *"many parts of"* India; `L109` has clipped `"Time 100"` wording.
+   → **Mild extrapolations & awkward phrasing (`L4, L5, L18, L47, L71, L109`)**: `L4` adds *"and have no bones"* to `"soft-bodied"` (`S1`); `L5` adds *"on the ocean floor"* to `"slow crawling"` (`S15`); `L18` paraphrases cinder-cone `"scoria and pyroclastics"` (`30-400 m` hill) as *"ash and rock fragments"* on *"small volcanoes"*; `L47` paraphrases `"standard temperature and pressure"` (`S3`) as *"room temperature"*; `L71` drops *"many parts of"* India; `L109` has clipped `"Time 100"` wording.
 
    → **Remaining overlap, technical vocabulary & definitions**: `L108` and `L112` both cover Messi's youth years at Newell's Old Boys; `L14` (`cryptodome`), `L27` (`light-seconds`), `L32` (`differentiated body`), `L75` (`Purāṇas`, `Buddhist Tantras`), and `L83` (`pyrotechnic stars`) use dense terms; `L26` (Moon is Earth's satellite) and `L81-L82` (firework sounds) are basic definitions (`fun_score >= 3` remains too permissive).
 
